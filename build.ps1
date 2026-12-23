@@ -1,5 +1,6 @@
 # Builds EdgeDock.exe with the C# compiler that ships with Windows. Nothing to install.
-param([string]$Out = "$PSScriptRoot\EdgeDock.exe")
+# -Win7 makes the version for Windows 7: without the parts that system does not have.
+param([string]$Out = "$PSScriptRoot\EdgeDock.exe", [switch]$Win7)
 $ErrorActionPreference = 'Stop'
 $fw = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
 $md = "$env:WINDIR\System32\WinMetadata"
@@ -31,13 +32,18 @@ if (-not (Test-Path $ico)) {
 }
 
 $refs = @(
-    'System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Web.Extensions.dll', 'System.Management.dll', 'System.Xaml.dll', 'Microsoft.CSharp.dll',
+    'System.dll', 'System.Core.dll', 'System.IO.Compression.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Web.Extensions.dll', 'System.Management.dll', 'System.Xaml.dll', 'Microsoft.CSharp.dll',
     'System.Runtime.dll', 'System.Threading.Tasks.dll', 'System.Runtime.WindowsRuntime.dll', 'System.Runtime.InteropServices.WindowsRuntime.dll',
     'WPF\WindowsBase.dll', 'WPF\PresentationCore.dll', 'WPF\PresentationFramework.dll', 'WPF\UIAutomationClient.dll', 'WPF\UIAutomationTypes.dll'
 ) | ForEach-Object { "/r:$fw\$_" }
-$codes = @('group') | ForEach-Object { "/resource:$PSScriptRoot\src\codes\$_.png,$_.png" }
-$refs += 'Windows.Foundation', 'Windows.Media', 'Windows.Storage', 'Windows.Devices', 'Windows.Networking' | ForEach-Object { "/r:$md\$_.winmd" }
+# Codes that are not in this folder are left out, and so is their line on the page.
+$codes = 'group', 'wechat', 'alipay' | Where-Object { Test-Path "$PSScriptRoot\src\codes\$_.png" } | ForEach-Object { "/resource:$PSScriptRoot\src\codes\$_.png,$_.png" }
+$more = @(); $manifest = 'app.manifest'
+if ($Win7) {
+    $refs = $refs | Where-Object { $_ -notmatch 'WindowsRuntime' }; $manifest = 'win7\app.manifest'
+    $more = '/define:WIN7', "/resource:$PSScriptRoot\src\win7\icons.ttf,icons.ttf", "/resource:$PSScriptRoot\src\win7\pinyin.txt,pinyin.txt"
+} else { $refs += 'Windows.Foundation', 'Windows.Media', 'Windows.Storage', 'Windows.Devices', 'Windows.Networking' | ForEach-Object { "/r:$md\$_.winmd" } }
 
-& "$fw\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 "/win32icon:$ico" "/win32manifest:$PSScriptRoot\src\app.manifest" "/out:$Out" $codes $refs "$PSScriptRoot\src\*.cs"
+& "$fw\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 "/win32icon:$ico" "/win32manifest:$PSScriptRoot\src\$manifest" "/out:$Out" $codes $more $refs "$PSScriptRoot\src\*.cs"
 if ($LASTEXITCODE) { throw "Build failed" }
 "Built $Out"
