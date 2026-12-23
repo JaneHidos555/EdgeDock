@@ -150,6 +150,7 @@ namespace EdgeDock
         void ShowPanel(WF.Screen sc)
         {
             var wa = sc.WorkingArea;
+            if ((DateTime.UtcNow - hiddenAt).TotalMinutes > 2) picked.Clear(); // long forgotten
             scale = Screens.ScaleAt(wa);
             if (Theme.Refresh() || builtFor != scale) Build();
             if (!IsVisible) offset = Away;
@@ -212,7 +213,7 @@ namespace EdgeDock
         void HidePanel()
         {
             Keep();
-            shown = false; scanner.Active = false; EndPeek(); Spring(null, null);
+            shown = false; hiddenAt = DateTime.UtcNow; scanner.Active = false; EndPeek(); Spring(null, null);
             poll.Stop(); mediaTimer.Stop();
             CloseFlyout();
             Slide(Away, () => { if (!shown) { Hide(); Rest(); } });
@@ -392,7 +393,7 @@ namespace EdgeDock
             var bar = Ui.Button("\uE90E", Store.C.HideTaskbar ? "显示系统任务栏" : "隐藏系统任务栏", ToggleTaskbar, 40, 16);
             if (Store.C.HideTaskbar) ((TextBlock)bar.Child).Foreground = Theme.Accent;
             foot.Children.Add(bar);
-            foot.Children.Add(Ui.Button("\uE713", "设置", ToggleSettings, 40, 16));
+            var gear = new Grid { Width = 40, Height = 40 }; gear.Children.Add(Ui.Button("\uE713", "设置", ToggleSettings, 40, 16)); gear.Children.Add(updateMark = Dot(Updater.State == Stage.Ready)); foot.Children.Add(gear);
             var railDock = new DockPanel();
             DockPanel.SetDock(foot, Dock.Bottom);
             var stash = StashIcon(); DockPanel.SetDock(stash, Dock.Top);
@@ -741,6 +742,8 @@ namespace EdgeDock
                 }
                 catch (Exception e) { error = "读不到这个文件夹：" + e.Message; }
             bool list = group ? it.ListView : Store.C.FolderListView;
+            string place = group ? "group " + it.Name : dir;
+            if (pickedIn != place) { picked.Clear(); pickAnchor = null; pickedIn = place; } else picked.IntersectWith(paths);
 
             var head = new DockPanel { Background = Brushes.Transparent, Margin = new Thickness(18, 14, 12, 10) };
             head.MouseRightButtonUp += (s, e) => { e.Handled = true; Up(); };
@@ -787,10 +790,13 @@ namespace EdgeDock
                     s.Children.Add(img); s.Children.Add(name);
                     b = Ui.Hoverable(s, 12); b.Width = 114; b.Height = 122; b.Padding = new Thickness(6, 9, 6, 4); b.Margin = new Thickness(1.5);
                 }
+                name.HorizontalAlignment = list ? HorizontalAlignment.Left : HorizontalAlignment.Center; // beside the name is an empty spot, see Picking
+                b.Tag = p; PaintPick(b);
                 b.CacheMode = new BitmapCache { RenderAtScale = K, SnapsToDevicePixels = true }; // scaled pictures are slow to draw again at every step
                 if (!Exists(p)) b.Opacity = 0.4;
                 Ui.Tip(b, Util.FileTitle(p), PlacementMode.Bottom);
-                Draggable(b, p, () => new[] { p }, () => OpenHere(p));
+                Draggable(b, p, () => picked.Contains(p) ? Picked : new[] { p }, () => { ClearPicks(); OpenHere(p); });
+                b.PreviewMouseRightButtonUp += (s, e) => { if (picked.Count > 1 && picked.Contains(p)) { e.Handled = true; Pop(PickMenu(), null); } else ClearPicks(); };
                 var menu = Menu();
                 menu.Items.Add(Ui.Item("打开", () => OpenHere(p)));
                 if (Directory.Exists(p)) menu.Items.Add(Ui.Item("在资源管理器中打开", () => OpenPath(p)));
@@ -814,6 +820,8 @@ namespace EdgeDock
             string note = error ?? (paths.Count == 0 ? (group ? "把文件拖到这里" : "文件夹是空的") : more > 0 ? "还有 " + more + " 个，点这里再显示一些" : null);
             var box = new DockPanel();
             DockPanel.SetDock(head, Dock.Top); box.Children.Add(head);
+            pickBody = body;
+            var chosen = PickBar(); DockPanel.SetDock(chosen, Dock.Bottom); box.Children.Add(chosen);
             if (note != null)
             {
                 var n = new TextBlock { Text = note, FontSize = 12 * Theme.FontScale, Foreground = Theme.Sub, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Margin = new Thickness(18, 8, 18, 14) };
@@ -822,7 +830,7 @@ namespace EdgeDock
             }
             var sv = flyScroll = Scroll(body, true);
             if (at > 0) sv.Loaded += (s, e) => sv.ScrollToVerticalOffset(at);
-            box.Children.Add(sv);
+            box.Children.Add(Picking(sv, body)); ShowPicks();
             OpenFlyout(box, opening);
         }
 

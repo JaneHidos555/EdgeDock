@@ -43,6 +43,7 @@ namespace EdgeDock
                 var line = new DockPanel();
                 line.Children.Add(new Border { Width = 3, Height = 15, CornerRadius = new CornerRadius(1.5), Background = on ? Theme.Accent : Brushes.Transparent, Margin = new Thickness(0, 0, 7, 0) });
                 var i = Ui.Glyph(Pages[k][0], 14, on ? Theme.Accent : Theme.Sub); i.Width = 16; i.Margin = new Thickness(0, 0, 8, 0); line.Children.Add(i);
+                if (k == Pages.Length - 1 && Updater.State == Stage.Ready) { var dot = Dot(true); dot.VerticalAlignment = VerticalAlignment.Center; dot.Margin = new Thickness(0, 1, 8, 0); DockPanel.SetDock(dot, Dock.Right); line.Children.Add(dot); }
                 line.Children.Add(Ui.Text(Pages[k][1], 13, Theme.Text, on));
                 var b = Ui.Hoverable(line, 9, on ? Theme.Active : null);
                 b.Padding = new Thickness(2, 8, 4, 9); b.Margin = new Thickness(0, 0, 0, 2);

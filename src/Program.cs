@@ -7,7 +7,7 @@ using Microsoft.Win32;
 using WF = System.Windows.Forms;
 
 [assembly: AssemblyTitle("EdgeDock")]
-[assembly: AssemblyVersion("1.5.3.0")]
+[assembly: AssemblyVersion("1.6.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")] // turns on scaling per screen
 
 namespace EdgeDock
@@ -56,7 +56,7 @@ namespace EdgeDock
         public static void Main()
         {
 #endif
-            bool first;
+            bool quiet = Updater.Arrive(), first;
             // Starting it a second time just opens the panel of the running one.
             var signal = new EventWaitHandle(false, EventResetMode.AutoReset, "EdgeDock.Show" + Environment.GetEnvironmentVariable("EDGEDOCK_INSTANCE"), out first);
             if (!first) { signal.Set(); return; }
@@ -89,7 +89,8 @@ namespace EdgeDock
             if (!Store.C.Hidden.Contains("tray")) Tray.Set(true);
 
             ThreadPool.RegisterWaitForSingleObject(signal, (s, t) => app.Dispatcher.BeginInvoke(new Action(panel.Summon)), null, -1, false);
-            app.Dispatcher.BeginInvoke(new Action(panel.Summon));
+            if (!quiet) app.Dispatcher.BeginInvoke(new Action(panel.Summon));
+            panel.StartUpdates();
             app.Run();
             GC.KeepAlive(signal);
         }

@@ -18,6 +18,10 @@ namespace EdgeDock
         // Newest first. Each line is a title and what it means for the user.
         static readonly string[][] Changes =
         {
+            new[] { "v1.6.0",
+                "一次选多个文件|打开文件夹后，在图标旁边的空白处按住左键拖一个框，或者按住 Ctrl、Shift 点选；选好后可以一起拖出去、复制或存入暂存。",
+                "自动更新|有新版本时在后台下载，面板收起没人用的时候自动换上；也可以在“关于”页手动检查，或者关掉自动更新。",
+                "开源了|代码放在 GitHub 上，“关于”页可以直接打开，欢迎点一颗 Star。" },
             new[] { "v1.5.3",
                 "用户交流群|在“关于”页点开就能看到二维码。" },
             new[] { "v1.5.2",
@@ -79,6 +83,13 @@ namespace EdgeDock
                 if (DateTime.Today <= GroupUntil) Codes(g, "group.png|微信扫码进群|" + GroupUntil.ToString("M 月 d 日") + "前有效");
                 else { var late = Note("这个二维码已经过期了。请更新到新版本，或者找发给你软件的人要一个新的。"); late.Margin = new Thickness(37, 0, 12, 12); g.Children.Add(late); }
             }
+            if (typeof(PanelWindow).Assembly.GetManifestResourceInfo("wechat.png") != null && Fold(g, "tip", "\uEB51", "打赏作者", "觉得好用的话，请作者喝杯咖啡")) Codes(g, "wechat.png|微信|", "alipay.png|支付宝|");
+
+            var star = Line(g, "觉得 EdgeDock 还不错？", Ui.Glyph("\uE8A7", 13, Theme.Sub), "去 GitHub 给它一颗 Star");
+            var i = Ui.Glyph("\uE734", 16, Theme.Accent); i.Margin = new Thickness(1, 0, 12, 0); DockPanel.SetDock(i, Dock.Left); star.Children.Insert(0, i);
+            star.Background = Brushes.Transparent; Ui.Click(star, () => { Util.Start(Updater.Home); Leave(); });
+
+            UpdateLines(p);
 
             Heading(p, "问题排查");
             g = Group(p);

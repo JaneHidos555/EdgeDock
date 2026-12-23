@@ -34,7 +34,7 @@ namespace EdgeDock
         public List<SiteItem> Sites = new List<SiteItem>();
         public List<AppItem> Apps = new List<AppItem>();
         public List<ShelfItem> Shelf = new List<ShelfItem>();
-        public bool FolderListView, FullEdge, OpenStash, HideTaskbar, NoPeek, NoLog, ShelfNames;
+        public bool FolderListView, FullEdge, OpenStash, HideTaskbar, NoPeek, NoLog, NoUpdate, ShelfNames;
         public int SaverLimit = -1;                          // energy saver limit to return to
         public int AppMods = 1, AppKey = 0x51;               // Alt + Q opens the launcher
         public List<AppUse> Uses = new List<AppUse>();       // what was opened from it

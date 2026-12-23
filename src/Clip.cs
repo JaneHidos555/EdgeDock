@@ -39,6 +39,7 @@ namespace EdgeDock
         }
 
         public static Task<bool> SetText(IntPtr owner, string s) { return Task.Run(() => Guard(() => Put(owner, TextData(s)))); }
+        public static Task<bool> SetFiles(IntPtr owner, string[] files) { return Task.Run(() => Guard(() => Put(owner, new Dictionary<uint, byte[]> { { Files, FileData(files) } }))); }
 
         // A picture goes in as a picture, so it can be pasted into chats and documents; anything else as a file.
         public static Task<bool> SetFile(IntPtr owner, string file, bool picture)
@@ -109,11 +110,11 @@ namespace EdgeDock
             return new Dictionary<uint, byte[]> { { Text, Encoding.Unicode.GetBytes(s + "\0") } };
         }
 
-        static byte[] FileData(string file)
+        static byte[] FileData(params string[] files)
         {
             var m = new MemoryStream(); var w = new BinaryWriter(m);
             w.Write(20); w.Write(0); w.Write(0); w.Write(0); w.Write(1); // DROPFILES, wide characters
-            w.Write(Encoding.Unicode.GetBytes(file + "\0\0"));
+            w.Write(Encoding.Unicode.GetBytes(string.Join("\0", files) + "\0\0"));
             return m.ToArray();
         }
 
