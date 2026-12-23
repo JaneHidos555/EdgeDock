@@ -1,0 +1,205 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Web.Script.Serialization;
+using System.Windows.Media;
+using Microsoft.Win32;
+
+namespace EdgeDock
+{
+    public class SiteItem { public string Name; public string Url; }
+
+    public class AppItem
+    {
+        public string Name; public string Path; public string Exe; public string Aumid;
+        [ScriptIgnore] public string Key { get { return Util.AppKey(Exe ?? Path, Aumid); } }
+    }
+
+    // Items == null: a single file or folder. Items != null: a group of paths.
+    public class ShelfItem
+    {
+        public string Path; public string Name; public List<string> Items; public bool ListView;
+        public string Tint, Sign, Picture; // own look: folder colour, glyph or text on it, or a file in data\icons
+        [ScriptIgnore] public bool IsGroup { get { return Items != null; } }
+        [ScriptIgnore] public string Title { get { return IsGroup || !string.IsNullOrEmpty(Name) ? Name : Util.FileTitle(Path); } }
+    }
+
+    // A section made by the user. Items are row keys, see Scanner.
+    public class OwnGroup { public string Id, Name; public List<string> Items = new List<string>(); }
+
+    public class Config : Look
+    {
+        public List<SiteItem> Sites = new List<SiteItem>();
+        public List<AppItem> Apps = new List<AppItem>();
+        public List<ShelfItem> Shelf = new List<ShelfItem>();
+        public bool FolderListView, FullEdge, OpenStash, HideTaskbar, NoPeek, NoLog, ShelfNames;
+        public int SaverLimit = -1;                          // energy saver limit to return to
+        public int AppMods = 1, AppKey = 0x51;               // Alt + Q opens the launcher
+        public List<AppUse> Uses = new List<AppUse>();       // what was opened from it
+        public int HotMods = 1, HotKey = 0xC0;               // Alt + ~; 1 Alt, 2 Ctrl, 4 Shift, 8 Win
+        public int TaskbarState = 2;                         // taskbar setting to return to
+        public int ShowDelay = 0, HideDelay = 350, Rows = 3;
+        public Dictionary<string, long> Dismissed = new Dictionary<string, long>(); // notes taken off the list, with the date they had
+        public List<Preset> Presets = new List<Preset>();
+        public List<OwnGroup> Groups = new List<OwnGroup>();
+        public Dictionary<string, List<string>> Orders = new Dictionary<string, List<string>>(); // hand-arranged rows per section
+        public List<string> SectionOrder = new List<string>();
+        public List<string> Hidden = new List<string>();     // parts switched off in the settings
+        public List<string> Collapsed = new List<string>();  // folded sections, by title
+    }
+
+    public static class Store
+    {
+        public static readonly string Dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data");
+        static readonly string FilePath = Path.Combine(Dir, "config.json");
+        public static Config C;
+
+        public static void Load()
+        {
+            C = Read<Config>(FilePath);
+#if WIN7
+            if (C == null) { C = Defaults(); C.Hidden.Add("tray"); Save(); } // taking over the tray is not proven there: off until wanted
+#else
+            if (C == null) { C = Defaults(); Save(); }
+#endif
+            C.ShowDelay = C.ShowDelay == 90 ? 0 : C.ShowDelay == 250 ? 150 : C.ShowDelay == 500 ? 400 : C.ShowDelay; // the three speeds of earlier versions
+        }
+        public static void Save() { Write(FilePath, C); }
+
+        public static T Read<T>(string file) where T : class
+        {
+            Directory.CreateDirectory(Dir);
+            if (!File.Exists(file)) return null;
+            try { return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<T>(File.ReadAllText(file, Encoding.UTF8)); }
+            catch (Exception e)
+            {
+                Util.Log(e);
+                File.Copy(file, file + ".bad", true); // keep the unreadable file, never lose it
+                return null;
+            }
+        }
+
+        public static void Write(string file, object value)
+        {
+            try
+            {
+                string tmp = file + ".tmp";
+                File.WriteAllText(tmp, new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(value), new UTF8Encoding(false));
+                if (File.Exists(file)) File.Replace(tmp, file, null); else File.Move(tmp, file);
+            }
+            catch (Exception e) { Util.Log(e); }
+        }
+        static Config Defaults()
+        {
+            var c = new Config();
+            c.Sites.Add(new SiteItem { Name = "GitHub", Url = "https://github.com" });
+            c.Sites.Add(new SiteItem { Name = "哔哩哔哩", Url = "https://www.bilibili.com" });
+            c.Sites.Add(new SiteItem { Name = "YouTube", Url = "https://www.youtube.com" });
+            c.Sites.Add(new SiteItem { Name = "知乎", Url = "https://www.zhihu.com" });
+            c.Sites.Add(new SiteItem { Name = "小红书", Url = "https://www.xiaohongshu.com" });
+
+            // Start from what the user already pinned to the taskbar.
+            string pins = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
+            if (Directory.Exists(pins))
+                foreach (string lnk in Directory.GetFiles(pins, "*.lnk"))
+                {
+                    var a = Util.AppFromFile(lnk);
+                    if (a != null && !c.Apps.Any(x => x.Key == a.Key)) c.Apps.Add(a);
+                }
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            foreach (string d in new[] { Path.Combine(home, "Downloads"), Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) })
+                if (Directory.Exists(d)) c.Shelf.Add(new ShelfItem { Path = d });
+            return c;
+        }
+    }
+
+    public static class Util
+    {
+        static readonly object logLock = new object();
+        public static string LogFile { get { return Path.Combine(Store.Dir, "error.log"); } }
+        public static void Log(Exception e)
+        {
+            if (Store.C != null && Store.C.NoLog) return;
+            try
+            {
+                lock (logLock)
+                {
+                    string f = LogFile;
+                    if (File.Exists(f) && new FileInfo(f).Length > 200000) File.Delete(f);
+                    File.AppendAllText(f, DateTime.Now.ToString("s") + " " + e + "\r\n");
+                }
+            }
+            catch { }
+        }
+
+        public static string FileTitle(string p)
+        {
+            string n = Path.GetFileName(p.TrimEnd('\\'));
+            return n.Length == 0 ? p : n;
+        }
+
+        // Store apps live in versioned folders, so identify them without the version.
+        public static string AppKey(string exe, string aumid)
+        {
+            if (!string.IsNullOrEmpty(aumid)) return "aumid:" + aumid.ToLowerInvariant();
+            return (exe ?? "").ToLowerInvariant();
+        }
+
+        [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern uint ExtractIconEx(string file, int index, IntPtr big, IntPtr small, uint n);
+        static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> hasIcon = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>();
+        // Some programs from the Store (Muse) carry no icon in the exe, only in their package.
+        public static bool HasIcon(string exe) { return hasIcon.GetOrAdd(exe, x => ExtractIconEx(x, -1, IntPtr.Zero, IntPtr.Zero, 0) > 0); }
+
+        // Prefer the exe's own icon: the Store variant can be plain white, made for a dark taskbar.
+        public static string IconOf(string exe, string aumid)
+        {
+            bool host = exe != null && exe.EndsWith("\\ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase);
+            if (string.IsNullOrEmpty(aumid) || (!host && File.Exists(exe) && HasIcon(exe))) return exe;
+            return "shell:AppsFolder\\" + aumid;
+        }
+
+        public static AppItem AppFromFile(string file)
+        {
+            string exe = file;
+            if (file.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+                    exe = (string)sh.CreateShortcut(file).TargetPath;
+                }
+                catch (Exception e) { Log(e); return null; }
+                if (string.IsNullOrEmpty(exe) && Path.GetFileName(file).IndexOf("Explorer", StringComparison.OrdinalIgnoreCase) >= 0)
+                    exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+            }
+            if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return null;
+            return new AppItem { Name = Path.GetFileNameWithoutExtension(file), Path = file, Exe = exe };
+        }
+
+        public static string Ago(DateTime t)
+        {
+            var d = DateTime.Now - t;
+            if (d.TotalMinutes < 5) return "刚刚";
+            if (d.TotalHours < 1) return (int)d.TotalMinutes + "分";
+            if (d.TotalDays < 1) return (int)d.TotalHours + "时";
+            if (d.TotalDays < 60) return (int)d.TotalDays + "天";
+            return t.ToString("yyyy/M");
+        }
+
+        public static void Start(string file, string args = null)
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file, args ?? "") { UseShellExecute = true });
+            }
+            catch (System.ComponentModel.Win32Exception e)
+            {
+                if (e.NativeErrorCode != 1223) // the user cancelled
+                    Ui.Say("打不开：" + file + "\n" + e.Message);
+            }
+        }
+    }
+}

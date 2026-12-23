@@ -1,0 +1,965 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Threading;
+using WF = System.Windows.Forms;
+
+namespace EdgeDock
+{
+    public partial class PanelWindow : Window
+    {
+        const double RailW = 72, Gap = 8;
+        double FlyW { get { return settingsOpen ? 372 + NavW : 372; } } // the settings have a list of categories beside them
+        const string DragFormat = "EdgeDockItem";
+
+        readonly Scanner scanner = new Scanner();
+        readonly Media media = new Media();
+        readonly DispatcherTimer poll, mediaTimer;
+        readonly TranslateTransform slide = new TranslateTransform();
+        readonly HashSet<string> expanded = new HashSet<string>();
+        IntPtr hwnd;
+        double scale = 1, builtFor;                        // Windows display scaling, and the one everything was built for
+        double Zoom { get { return Store.C.Zoom / 100.0; } } // panel size from the appearance page
+        double K { get { return scale * Zoom; } }            // panel units to screen pixels
+
+        Border panel, flyout, mediaCard, gridCard;
+        StackPanel rail, sections;
+        WrapPanel grid;
+        Snapshot snap = new Snapshot();
+        string signature;
+
+        ShelfItem flyItem;          // what the flyout shows
+        volatile bool shown;
+        bool entered;
+        bool pinnedNow; FrameworkElement pinMark;
+        bool pinned { get { return pinnedNow; } set { pinnedNow = value; if (pinMark != null) pinMark.Visibility = value ? Visibility.Visible : Visibility.Collapsed; } }
+        // Open menus, dialogs and drags keep the panel visible. Menus are asked themselves, not counted: one that
+        // vanishes together with its row does not always say goodbye.
+        int held;
+        readonly List<ContextMenu> menus = new List<ContextMenu>();
+        int hold { get { menus.RemoveAll(m => !m.IsOpen); return held + menus.Count; } }
+        DateTime? outSince;
+        Point dragStart; object dragItem; bool dragged;
+
+        public PanelWindow()
+        {
+            // A flat panel needs no graphics card, and its driver alone would take about 70 MB in this process.
+            RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
+            // In its usual mode WPF draws moving text differently and changes it back, line by line, seconds after it has stopped.
+            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+            WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = null; ShowInTaskbar = false;
+            ShowActivated = false; Topmost = true; ResizeMode = ResizeMode.NoResize;
+            Title = "EdgeDock";
+            Theme.Refresh();
+            Build();
+            var wih = new WindowInteropHelper(this); hwnd = wih.EnsureHandle();
+            Native.SetWindowLong(hwnd, -20, Native.GetWindowLong(hwnd, -20) | 0x08000000 | 0x80); // never steals focus, not in Alt+Tab
+            scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+
+            HwndSource.FromHwnd(hwnd).AddHook(Hook); SetHotkey();
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (s, e) => Dispatcher.BeginInvoke(new Action(ScreensChanged));
+            scanner.Updated += s => Dispatcher.BeginInvoke(new Action(() => Apply(s)));
+            scanner.Start();
+            poll = new DispatcherTimer(TimeSpan.FromMilliseconds(40), DispatcherPriority.Normal, (s, e) => Poll(), Dispatcher);
+            mediaTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (s, e) => { if (slideClock != null) return; RefreshMedia(); Tick(); RefreshTray(); ReadLoad(); }, Dispatcher);
+            poll.Stop(); mediaTimer.Stop(); // both run only while the panel is open
+            new System.Threading.Thread(WatchEdge) { IsBackground = true, Priority = System.Threading.ThreadPriority.AboveNormal }.Start();
+            // Runs at the last step so context menus close when the user clicks elsewhere.
+            AddHandler(ContextMenuService.ContextMenuOpeningEvent, new ContextMenuEventHandler((s, e) => Native.SetForegroundWindow(hwnd)));
+        }
+
+        // ---------- show and hide ----------
+
+        System.Drawing.Rectangle Zone(WF.Screen sc)
+        {
+            var wa = sc.WorkingArea;
+            int h = Store.C.FullEdge ? wa.Height : (int)(PanelHeight(wa) * K);
+            return new System.Drawing.Rectangle(wa.Left, wa.Top + (wa.Height - h) / 2, 2, h);
+        }
+        double PanelHeight(System.Drawing.Rectangle wa) { return Math.Min(Store.C.PanelHeight, wa.Height / K - 40); }
+
+        static HashSet<int> Edges() { return new HashSet<int>(WF.Screen.AllScreens.Select(s => s.WorkingArea.Left)); }
+        volatile HashSet<int> leftEdges = Edges();
+
+        // While hidden this thread is all that runs: a few cursor queries, without waking the UI. The time at the edge is
+        // taken here, so that even a short touch counts.
+        volatile bool asked;
+        void WatchEdge()
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            long since = -1; bool ready = false;
+            for (int n = 1; ; n++)
+            {
+                System.Threading.Thread.Sleep(15);
+                if (n % 64 == 0) Taskbar.Keep();
+                if (shown) { ready = false; since = -1; continue; }
+                Native.POINT c;
+                if (!Native.GetCursorPos(out c)) continue;
+                if (!leftEdges.Contains(c.X) && !leftEdges.Contains(c.X - 1)) { ready = true; since = -1; continue; }
+                if (!ready || asked) continue; // just closed with the mouse still at the edge: it has to leave first
+                if (since < 0) since = clock.ElapsedMilliseconds;
+                bool button = Native.GetAsyncKeyState(1) < 0; // dragging a file here opens it too, after a longer pause
+                if (clock.ElapsedMilliseconds - since < (button ? Math.Max(400, Store.C.ShowDelay) : Store.C.ShowDelay)) continue;
+                asked = true;
+                Dispatcher.BeginInvoke(new Action(() => { try { Touched(c); } finally { asked = false; } }), DispatcherPriority.Send);
+            }
+        }
+
+        void Touched(Native.POINT c)
+        {
+            if (shown) return;
+            var sc = WF.Screen.FromPoint(new System.Drawing.Point(c.X, c.Y));
+            // Only next to the shelf, so resizing or snapping windows elsewhere on the edge is undisturbed.
+            if (!Zone(sc).Contains(c.X, c.Y) || Native.ForegroundIsFullscreen(sc.Bounds)) return;
+            ShowPanel(sc);
+            visited = false;
+        }
+
+        bool visited; // after a short touch the mouse may already be elsewhere: leave time to come back
+        void Poll()
+        {
+            if (!shown) return;
+            Native.POINT c; Native.GetCursorPos(out c);
+            var now = DateTime.UtcNow;
+            bool inside = Hit(panel, c) || (flyout.Visibility == Visibility.Visible && Hit(flyout, c));
+            if (inside) { entered = visited = true; outSince = null; return; }
+            if (Native.GetAsyncKeyState(1) < 0 && !Native.IsOwn(c)) foreach (var m in menus.ToArray()) m.IsOpen = false; // clicked somewhere else
+            if (pinned || hold > 0 || Typing()) { outSince = null; return; }
+            if (outSince == null) outSince = now;
+            if ((now - outSince.Value).TotalMilliseconds > (!entered ? 4000 : visited ? Store.C.HideDelay : Math.Max(1200, Store.C.HideDelay))) HidePanel();
+        }
+
+        bool Hit(FrameworkElement e, Native.POINT c)
+        {
+            if (!e.IsVisible || e.ActualWidth == 0) return false;
+            var p = e.PointFromScreen(new Point(c.X, c.Y));
+            return p.X > -Gap - 6 && p.Y > -10 && p.X < e.ActualWidth + Gap + 2 && p.Y < e.ActualHeight + 10;
+        }
+
+        public void Summon() { if (!shown) { ShowPanel(WF.Screen.PrimaryScreen); entered = false; } }
+
+        void ShowPanel(WF.Screen sc)
+        {
+            var wa = sc.WorkingArea;
+            scale = Screens.ScaleAt(wa);
+            if (Theme.Refresh() || builtFor != scale) Build();
+            if (!IsVisible) offset = Away;
+            if (!IsVisible) TakeBackdrop(wa); // still sliding out: keep the picture from last time
+            area = wa;
+            screenOnLeft = WF.Screen.AllScreens.Any(s => s.Bounds.IntersectsWith(new System.Drawing.Rectangle(wa.Left - 600, wa.Top, 600, wa.Height)));
+            MoveTo(offset); Screens.Fit(this, hwnd, scale);
+            Height = wa.Height / scale;
+            MoveTo(offset);
+            panel.Height = flyout.Height = PanelHeight(wa);
+            Glaze();
+            shown = true; entered = visited = true; outSince = null;
+            scanner.Active = true; scanner.Wake();
+            poll.Start(); mediaTimer.Start();
+            RebuildRail(); Tick(); RefreshTray(); ReadLoad();
+            Show();
+            Screens.Fit(this, hwnd, scale);
+            MoveTo(offset);
+            Native.SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x13); // back on top without activating
+            // Start once the first picture is ready, otherwise the first steps would be lost.
+            Dispatcher.BeginInvoke(new Action(() => { if (shown) Slide(0, null); }), DispatcherPriority.Loaded);
+        }
+
+        // A screen was plugged in or out, or its scaling was changed.
+        async void ScreensChanged()
+        {
+            leftEdges = Edges();
+            await System.Threading.Tasks.Task.Delay(600); // until Windows has moved everything
+            leftEdges = Edges();
+            if (!shown || slideClock != null) return; // the next opening fits itself
+            var wa = area = WF.Screen.FromHandle(hwnd).WorkingArea;
+            scale = Screens.ScaleAt(wa);
+            screenOnLeft = WF.Screen.AllScreens.Any(s => s.Bounds.IntersectsWith(new System.Drawing.Rectangle(wa.Left - 600, wa.Top, 600, wa.Height)));
+            Screens.Fit(this, hwnd, scale);
+            Height = wa.Height / scale; MoveTo(offset);
+            Relayout();
+        }
+
+        // What was open beside the panel, and how far down, comes back with it.
+        object kept; string keptDir; double keptAt; bool settled; ScrollViewer flyScroll;
+        void Keep()
+        {
+            if (!settled) return; // closed again before it was back
+            settled = false;
+            kept = skinFor != null ? null : flyItem ?? (stashOpen ? (object)"stash" : null);
+            keptDir = flyDir;
+            keptAt = stashOpen && stashScroll != null ? stashScroll.VerticalOffset : flyItem != null && flyScroll != null ? flyScroll.VerticalOffset : 0;
+        }
+        void Unkeep()
+        {
+            settled = true;
+            if (launchOpen) FillApps(); // was waiting for the panel to stand still
+            if (flyout.Visibility == Visibility.Visible) return;
+            var it = kept as ShelfItem;
+            if (it != null) { flyItem = it; flyDir = keptDir; ShowFlyout(it, keptAt); }
+            else if (kept != null) { stayAt = keptAt; ShowStash(); }
+            else if (Store.C.OpenStash) ShowStash();
+        }
+
+        void HidePanel()
+        {
+            Keep();
+            shown = false; scanner.Active = false; EndPeek(); Spring(null, null);
+            poll.Stop(); mediaTimer.Stop();
+            CloseFlyout();
+            Slide(Away, () => { if (!shown) { Hide(); Rest(); } });
+        }
+
+        // Gives memory back once the panel has been closed for a few seconds.
+        async void Rest()
+        {
+            await System.Threading.Tasks.Task.Delay(3000);
+            if (shown) return;
+            backdrop = null; flyout.Child = null;
+            if (Theme.Glass) panel.Background = flyout.Background = Theme.Panel;
+            Icons.Trim();
+            await System.Threading.Tasks.Task.Run(() =>
+            {
+                System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+                GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+                if (!shown) Native.SetProcessWorkingSetSize(new IntPtr(-1), new IntPtr(-1), new IntPtr(-1));
+            });
+        }
+
+        // Slides by moving the whole window, which Windows does without redrawing its content.
+        double Away { get { return -(PanelW + 40); } }
+        double offset, slideFrom, slideTo; Action slideDone;
+        System.Diagnostics.Stopwatch slideClock; // null when nothing moves
+        System.Drawing.Rectangle area; bool screenOnLeft;
+
+        void Slide(double to, Action done)
+        {
+            slideFrom = offset; slideTo = to; slideDone = done;
+            if (slideClock == null) CompositionTarget.Rendering += SlideStep;
+            slideClock = System.Diagnostics.Stopwatch.StartNew();
+        }
+
+        void SlideStep(object sender, EventArgs e)
+        {
+            bool open = slideTo == 0;
+            double t = Math.Min(1, slideClock.Elapsed.TotalMilliseconds / (open ? 240 : 170));
+            MoveTo(slideFrom + (slideTo - slideFrom) * (open ? 1 - Math.Pow(1 - t, 3) : t * t * t));
+            if (t < 1) return;
+            CompositionTarget.Rendering -= SlideStep; slideClock = null;
+            if (open) { Apply(snap); RefreshMedia(); Unkeep(); } // held back so that nothing is redrawn while moving
+            if (slideDone != null) slideDone();
+        }
+
+        void MoveTo(double x)
+        {
+            offset = x;
+            // With another screen on the left the window would show up there, so move the content inside it instead.
+            slide.X = screenOnLeft ? x : 0;
+            Native.SetWindowPos(hwnd, IntPtr.Zero, area.Left + (screenOnLeft ? 0 : (int)Math.Round(x * K)), area.Top, 0, 0, 0x15);
+        }
+        async void ToggleTaskbar()
+        {
+            Taskbar.Set(!Store.C.HideTaskbar);
+            await System.Threading.Tasks.Task.Delay(400); // until Windows has worked out the free area again
+            if (!shown) return;
+            area = WF.Screen.FromHandle(hwnd).WorkingArea;
+            Height = area.Height / scale; MoveTo(offset);
+            Relayout();
+        }
+
+        // Rebuilds everything after a change of theme or size, keeping the settings page open.
+        void Relayout()
+        {
+            Theme.Refresh();
+            Build();
+            var wa = WF.Screen.FromHandle(hwnd).WorkingArea;
+            panel.Height = flyout.Height = PanelHeight(wa);
+            Glaze();
+            RefreshMedia();
+            if (settingsOpen) ShowSettings(); else if (stashOpen) ShowStash(); else if (centerOpen) ShowCenter(); else if (launchOpen) ShowLauncher(); else if (skinFor != null) ShowSkin(skinFor); else if (flyItem != null) ShowFlyout(flyItem);
+        }
+
+        // ---------- liquid glass ----------
+
+        Glass backdrop;
+
+        void TakeBackdrop(System.Drawing.Rectangle wa)
+        {
+            backdrop = Theme.Glass ? Glass.Capture(wa.Left, wa.Top, Math.Min(wa.Width, (int)((MaxWide + 372 + NavW + 60) * K)), wa.Height, scale) : null;
+        }
+
+        void Glaze() { Glaze(panel, Gap, RailW + MainW); if (flyout.Visibility == Visibility.Visible) Glaze(flyout, 2 * Gap + RailW + MainW, FlyW); }
+        void Glaze(Border b, double left, double width)
+        {
+            bool on = Theme.Glass && backdrop != null;
+            b.BorderThickness = new Thickness(on ? 0 : 1);
+            b.Background = on ? backdrop.Render(left * K, (Height / Zoom - b.Height) / 2 * K, (int)(width * K), (int)(b.Height * K), Store.C.Radius * K, K, Theme.Dark, Store.C.Style == 2, Store.C.GlassOpacity / 100.0, Store.C.Back.Length > 0 ? Theme.Back : (Color?)null) : Theme.Panel;
+        }
+
+        // The panel has to step aside for a moment so that it is not part of its own background.
+        async void SetStyle(int style)
+        {
+            Store.C.Style = style; Store.Save();
+            Theme.Refresh();
+            if (style > 0)
+            {
+                held++;
+                Opacity = 0;
+                await System.Threading.Tasks.Task.Delay(120);
+                TakeBackdrop(WF.Screen.FromHandle(hwnd).WorkingArea);
+                Opacity = 1; held--;
+            }
+            Relayout();
+        }
+
+        void Leave() { if (!pinned) HidePanel(); }
+
+        // ---------- layout ----------
+
+        static Border Surface(double width)
+        {
+            return new Border
+            {
+                Width = width, CornerRadius = new CornerRadius(Store.C.Radius), Background = Theme.Panel, BorderBrush = Theme.Line, BorderThickness = new Thickness(1),
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center
+            };
+        }
+
+        // The shadow is a layer of its own, drawn once and kept. As an effect on the panel itself
+        // it would be blurred again on every scroll step and every hover.
+        FrameworkElement Shadow(Border of)
+        {
+            var b = new Border { CornerRadius = of.CornerRadius, Background = Theme.Dark ? Brushes.Black : Brushes.Gray, Margin = new Thickness(24), Effect = new DropShadowEffect { BlurRadius = 24, ShadowDepth = 3, Opacity = 0.28, Direction = 270 } };
+            var g = new Grid
+            {
+                Width = of.Width + 48, Margin = new Thickness(of.Margin.Left - 24, 0, 0, 0), IsHitTestVisible = false, Children = { b },
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, CacheMode = new BitmapCache { RenderAtScale = K }
+            };
+            // Only what lies outside the panel, so that a see-through panel does not show its own shadow.
+            g.SizeChanged += (s, e) => g.Clip = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(-10, -10, g.ActualWidth + 20, g.ActualHeight + 20)),
+                new RectangleGeometry(new Rect(24.5, 24.5, Math.Max(0, g.ActualWidth - 49), Math.Max(0, g.ActualHeight - 49)), of.CornerRadius.TopLeft, of.CornerRadius.TopLeft));
+            b.SetBinding(HeightProperty, new System.Windows.Data.Binding("Height") { Source = of });
+            g.SetBinding(VisibilityProperty, new System.Windows.Data.Binding("Visibility") { Source = of });
+            return g;
+        }
+
+        // A panel larger or smaller than 100 % goes back to the other way of drawing text, so there the content is kept as a picture.
+        // Lists of cards do that card by card.
+        ScrollViewer Scroll(UIElement c, bool cards = false)
+        {
+            if (!cards && Zoom != 1) c.CacheMode = new BitmapCache { RenderAtScale = K, SnapsToDevicePixels = true };
+            var v = new ScrollViewer { Content = c, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false };
+            new Glider(v, () => K);
+            return v;
+        }
+
+        void Build()
+        {
+            FontFamily = Theme.Font;
+            RemoveHandler(ContextMenuOpeningEvent, new ContextMenuEventHandler(DressOpening)); AddHandler(ContextMenuOpeningEvent, new ContextMenuEventHandler(DressOpening), true);
+            builtFor = scale;
+            Width = (RailW + MainW + FlyW + 60) * Zoom;
+            var root = new Grid { LayoutTransform = new ScaleTransform(Zoom, Zoom) };
+            panel = Surface(RailW + MainW);
+            panel.Margin = new Thickness(Gap, 0, 0, 0);
+            root.RenderTransform = slide;
+            flyout = Surface(FlyW);
+            flyout.Margin = new Thickness(Gap + RailW + MainW + Gap, 0, 0, 0);
+            flyout.Visibility = Visibility.Collapsed;
+            flyout.AllowDrop = true;
+            flyout.DragOver += (s, e) => { e.Effects = stashOpen ? StashEffect(e) : flyItem != null && flyItem.IsGroup && flyDir == null && e.Data.GetDataPresent(DataFormats.FileDrop) ? DropEffect(e) : DragDropEffects.None; e.Handled = true; };
+            flyout.PreviewMouseDown += (s, e) => { if (e.ChangedButton == MouseButton.XButton1 && flyItem != null && skinFor == null && Upper() != null) { e.Handled = true; Up(); } };
+            flyout.Drop += (s, e) => { if (stashOpen) StashDrop(e); else if (flyItem != null && flyItem.IsGroup && flyDir == null) DropInto(flyItem, e); e.Handled = true; };
+
+            // Left: the shelf (EdgeShelf).
+            rail = new StackPanel { Margin = new Thickness(0, 4, 0, 4) };
+            var foot = new StackPanel { Margin = new Thickness(0, 2, 0, 10) };
+            foot.Children.Add(Meter());
+            var pinButton = Ui.Button("\uE77A", "面板已固定，点一下恢复自动收起", () => { pinned = false; if (settingsOpen) ShowSettings(); else if (stashOpen) { Stay(); ShowStash(); } else if (skinFor != null) ShowSkin(skinFor); else if (flyItem != null) ShowFlyout(flyItem); }, 40, 16);
+            ((TextBlock)pinButton.Child).Foreground = Theme.Accent;
+            pinMark = pinButton; pinned = pinnedNow; foot.Children.Add(pinButton);
+            foot.Children.Add(Ui.Button("\uE710", "添加到文件架", AddMenu, 40, 16));
+            // Without the clock the control center needs a door of its own.
+            if (Store.C.Hidden.Contains("clock") && !Store.C.Hidden.Contains("center")) foot.Children.Add(Ui.Button("\uE9E9", "控制中心", ToggleCenter, 40, 16));
+            var bar = Ui.Button("\uE90E", Store.C.HideTaskbar ? "显示系统任务栏" : "隐藏系统任务栏", ToggleTaskbar, 40, 16);
+            if (Store.C.HideTaskbar) ((TextBlock)bar.Child).Foreground = Theme.Accent;
+            foot.Children.Add(bar);
+            foot.Children.Add(Ui.Button("\uE713", "设置", ToggleSettings, 40, 16));
+            var railDock = new DockPanel();
+            DockPanel.SetDock(foot, Dock.Bottom);
+            var stash = StashIcon(); DockPanel.SetDock(stash, Dock.Top);
+            railDock.Children.Add(stash);
+            if (!Store.C.Hidden.Contains("apps")) { var find = LaunchIcon(); DockPanel.SetDock(find, Dock.Top); railDock.Children.Add(find); }
+            var rule = new Border { Height = 1, Width = 30, Background = Theme.Track, Margin = new Thickness(0, 2, 0, 2) }; DockPanel.SetDock(rule, Dock.Top); railDock.Children.Add(rule);
+            railDock.Children.Add(foot); railDock.Children.Add(Scroll(rail));
+            var railBox = new Border { Width = RailW, Background = Theme.Rail, CornerRadius = new CornerRadius(Math.Max(0, Store.C.Radius - 1), 0, 0, Math.Max(0, Store.C.Radius - 1)), Child = railDock, AllowDrop = true };
+            railBox.DragOver += (s, e) => { e.Effects = DropEffect(e); e.Handled = true; };
+            railBox.Drop += (s, e) => { DropOnRail(e); e.Handled = true; };
+
+            // Right: everything that is open (DockDart).
+            mediaCard = new Border { CornerRadius = new CornerRadius(14), Background = Theme.Card, BorderBrush = Theme.Stroke, BorderThickness = new Thickness(1), Padding = new Thickness(8), Margin = new Thickness(0, 0, 0, 10), Visibility = Visibility.Collapsed };
+            grid = new WrapPanel();
+            gridCard = new Border { Background = Theme.Card, BorderBrush = Theme.Stroke, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(TilePad, 6, TilePad, 4), Child = grid };
+            var main = new DockPanel { Margin = new Thickness(12, 12, 12, 8) };
+            var gridBar = BuildGridHead();
+            DockPanel.SetDock(mediaCard, Dock.Top); DockPanel.SetDock(gridBar, Dock.Top); DockPanel.SetDock(gridCard, Dock.Top);
+            var clock = Clock(); DockPanel.SetDock(clock, Dock.Top); main.Children.Add(clock);
+            main.Children.Add(mediaCard); main.Children.Add(gridBar); main.Children.Add(gridCard);
+            var tray = BuildTray(); DockPanel.SetDock(tray, Dock.Bottom); main.Children.Add(tray);
+            main.Children.Add(BuildSections());
+
+            var dock = new DockPanel();
+            DockPanel.SetDock(railBox, Dock.Left);
+            dock.Children.Add(railBox); dock.Children.Add(main);
+            panel.Child = dock;
+            root.Children.Add(flyShadow = Shadow(flyout)); root.Children.Add(panelShadow = Shadow(panel));
+            root.Children.Add(flyout); root.Children.Add(panel); root.Children.Add(Grips());
+            FitTiles();
+            Content = root;
+            mediaState = null; signature = null;
+            RebuildRail(); Apply(snap);
+        }
+
+        // ---------- media ----------
+
+        string mediaState; ImageSource mediaArt;
+        async void RefreshMedia()
+        {
+            var m = Store.C.Hidden.Contains("media") ? null : await media.Get();
+            string st = m == null ? "" : m.Title + "|" + m.Artist + "|" + m.Playing;
+            if (st == mediaState && (m == null || m.Art == mediaArt)) return;
+            mediaState = st; mediaArt = m == null ? null : m.Art;
+            mediaCard.Visibility = m == null ? Visibility.Collapsed : Visibility.Visible;
+            if (m == null) return;
+            var d = new DockPanel { LastChildFill = true };
+            var art = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(8), Background = m.Art == null ? Theme.Hover : new ImageBrush(m.Art) { Stretch = Stretch.UniformToFill } };
+            if (m.Art == null) art.Child = Ui.Glyph("\uE8D6", 16, Theme.Sub);
+            var next = Ui.Button("\uF8AD", "下一首", async () => { await media.Next(); });
+            var play = Ui.Button(m.Playing ? "\uF8AE" : "\uF5B0", m.Playing ? "暂停" : "播放", async () => { await media.Toggle(); RefreshMedia(); });
+            DockPanel.SetDock(art, Dock.Left); DockPanel.SetDock(next, Dock.Right); DockPanel.SetDock(play, Dock.Right);
+            var t = new StackPanel { Margin = new Thickness(10, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+            t.Children.Add(Ui.Text(m.Title, 13, Theme.Text, true));
+            if (!string.IsNullOrEmpty(m.Artist)) t.Children.Add(Ui.Text(m.Artist, 11.5, Theme.Sub));
+            d.Children.Add(art); d.Children.Add(next); d.Children.Add(play); d.Children.Add(t);
+            mediaCard.Child = d;
+        }
+
+        // ---------- sites, apps, open items ----------
+
+        void Apply(Snapshot s)
+        {
+            FollowRenames(s);
+            string sig = s.Signature();
+            snap = s;
+            if (dragItem != null && (hold > 0 || Mouse.LeftButton == MouseButtonState.Pressed)) return; // do not redraw under a drag
+            if (slideClock != null) return;
+            if (sig == signature) return;
+            signature = sig;
+            RebuildGrid();
+            sections.Children.Clear();
+            views = Arrange(s);
+            foreach (var v in views) AddSection(v);
+            targetView = null; CheckPeek();
+        }
+
+        // The sites and apps fold away like the groups below them.
+        const string GridFold = "grid"; DockPanel gridHead; TextBlock gridArrow, gridCount, gridTitle;
+        FrameworkElement BuildGridHead()
+        {
+            gridArrow = Ui.Glyph("\uE70D", 10, Theme.Sub); gridCount = Ui.Text("", 11.5, Theme.Sub); gridTitle = Ui.Text("应用", 12, Theme.Sub, true);
+            gridCount.Margin = new Thickness(0, 0, 4, 0); gridTitle.Margin = new Thickness(5, 3, 9, 4);
+            var fold = Ui.Hoverable(gridArrow, 7); fold.Width = 30; fold.Height = 24;
+            gridHead = new DockPanel { Background = Brushes.Transparent, Margin = new Thickness(0, 0, 0, 4) };
+            DockPanel.SetDock(fold, Dock.Right); DockPanel.SetDock(gridCount, Dock.Right);
+            gridHead.Children.Add(fold); gridHead.Children.Add(gridCount); gridHead.Children.Add(gridTitle);
+            Ui.Click(gridHead, () => { if (!Store.C.Collapsed.Remove(GridFold)) Store.C.Collapsed.Add(GridFold); Store.Save(); RebuildGrid(); });
+            return gridHead;
+        }
+
+        void RebuildGrid()
+        {
+            FillGrid();
+            bool any = grid.Children.Count > 0, folded = Store.C.Collapsed.Contains(GridFold);
+            gridHead.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+            gridCard.Visibility = any && !folded ? Visibility.Visible : Visibility.Collapsed;
+            gridTitle.Text = Store.C.Hidden.Contains("apps") ? "常用网站" : "应用";
+            gridArrow.Text = folded ? "\uE76C" : "\uE70D"; gridCount.Text = folded ? grid.Children.Count.ToString() : "";
+        }
+
+        void FillGrid()
+        {
+            grid.Children.Clear(); gridCard.Visibility = Visibility.Collapsed;
+            if (!Store.C.Hidden.Contains("sites")) foreach (var x in Store.C.Sites)
+            {
+                var site = x;
+                var img = Ui.Img(26);
+                var holder = new Grid();
+                var letter = Ui.Text(site.Name.Length > 0 ? site.Name.Substring(0, 1).ToUpper() : "?", 16, Theme.Accent, true);
+                letter.HorizontalAlignment = HorizontalAlignment.Center;
+                holder.Children.Add(letter); holder.Children.Add(img);
+                Icons.Site(img, site.Url, () => letter.Visibility = Visibility.Collapsed);
+                var menu = Menu();
+                menu.Items.Add(Ui.Item("编辑…", () => EditSite(site)));
+                menu.Items.Add(Ui.Item("移除", () => { Store.C.Sites.Remove(site); Store.Save(); RebuildGrid(); }));
+                AddTile(holder, site.Name, false, () => { Util.Start(site.Url); Leave(); }, menu);
+            }
+            if (Store.C.Hidden.Contains("apps")) return;
+            var pins = Store.C.Apps;
+            foreach (var x in pins)
+            {
+                var a = x; var run = snap.Apps.FirstOrDefault(r => r.Key == a.Key);
+                var menu = Menu();
+                menu.Items.Add(Ui.Item("取消固定", () => { pins.Remove(a); Store.Save(); RebuildGrid(); }));
+                string icon = Util.IconOf(a.Exe, a.Aumid);
+                AddAppTile(icon, a.Name, run, () =>
+                {
+                    if (!string.IsNullOrEmpty(a.Aumid)) Util.Start("explorer.exe", "shell:AppsFolder\\" + a.Aumid);
+                    else Util.Start(File.Exists(a.Path) ? a.Path : a.Exe);
+                }, menu);
+            }
+            foreach (var x in snap.Apps.Where(r => !pins.Any(p => p.Key == r.Key)))
+            {
+                var r = x; var menu = Menu();
+                menu.Items.Add(Ui.Item("固定到边栏", () =>
+                {
+                    pins.Add(new AppItem { Name = r.Name, Path = r.Exe, Exe = r.Exe, Aumid = r.Aumid }); Store.Save(); RebuildGrid();
+                }));
+                AddAppTile(Util.IconOf(r.Exe, r.Aumid), r.Name, r, null, menu);
+            }
+        }
+
+        void AddAppTile(string icon, string name, RunningApp run, Action launch, ContextMenu menu)
+        {
+            var img = Ui.Img(28);
+            Icons.Shell(img, icon, 64);
+            var tile = AddTile(img, name, run != null, () =>
+            {
+                if (run != null)
+                {
+                    // A click on the app already in front moves on to its next window.
+                    int i = run.Windows.IndexOf(Native.GetForegroundWindow());
+                    Native.Activate(i == 0 && run.Windows.Count > 1 ? run.Windows[run.Windows.Count - 1] : run.Windows[0]);
+                }
+                else launch();
+                Leave();
+            }, menu);
+            if (run == null) return;
+            // Something dragged here and held for a moment brings the program to the front.
+            tile.AllowDrop = true;
+            tile.DragOver += (s, e) => { e.Effects = DragDropEffects.None; e.Handled = true; Spring("app:" + run.Key, () => Native.Activate(run.Windows[0])); };
+            tile.DragLeave += (s, e) => Spring(null, null);
+            tile.Drop += (s, e) => { e.Effects = DragDropEffects.None; e.Handled = true; Spring(null, null); };
+        }
+
+        FrameworkElement AddTile(UIElement icon, string name, bool running, Action click, ContextMenu menu)
+        {
+            gridCard.Visibility = Visibility.Visible;
+            var g = new Grid { Width = 42, Height = 47 };
+            var b = Ui.Hoverable(icon, 10);
+            b.Width = b.Height = 40; b.VerticalAlignment = VerticalAlignment.Top;
+            Ui.Tip(b, name, PlacementMode.Bottom); Ui.Click(b, click); b.ContextMenu = menu;
+            g.Children.Add(b);
+            if (running) g.Children.Add(new Border { Width = 12, Height = 3, CornerRadius = new CornerRadius(1.5), Background = Theme.Accent, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 3) });
+            grid.Children.Add(g);
+            return b;
+        }
+
+        // ---------- shelf ----------
+
+        void RebuildRail()
+        {
+            rail.Children.Clear();
+            foreach (var x in Store.C.Shelf)
+            {
+                var it = x; UIElement view = Face(it, 42);
+                if (Store.C.ShelfNames)
+                {
+                    var two = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                    var label = Ui.Text(it.Title, 10.5, Theme.Text); label.HorizontalAlignment = HorizontalAlignment.Center; label.MaxWidth = 62; label.Margin = new Thickness(0, 1, 0, 0);
+                    two.Children.Add(view); two.Children.Add(label); view = two;
+                }
+                var b = Ui.Hoverable(view, 12, it == flyItem ? Theme.Active : null);
+                b.Width = Store.C.ShelfNames ? 66 : 54; b.Height = Store.C.ShelfNames ? 64 : 54; b.Margin = new Thickness(0, 2, 0, 4); b.Tag = it;
+                if (!it.IsGroup && !Exists(it.Path)) b.Opacity = 0.4;
+                Ui.Tip(b, it.Title, PlacementMode.Right);
+                b.ContextMenu = ShelfMenu(it);
+                Draggable(b, it, () => it.IsGroup ? it.Items.ToArray() : new[] { it.Path }, () => OpenShelf(it));
+                b.AllowDrop = true;
+                b.DragOver += (s, e) =>
+                {
+                    if (!it.IsGroup || ReferenceEquals(dragItem, it)) return; // bubbles to the rail: add or reorder
+                    e.Effects = DropEffect(e); b.Background = Theme.Active; e.Handled = true;
+                };
+                b.DragLeave += (s, e) => { if (it != flyItem) b.Background = Brushes.Transparent; };
+                b.Drop += (s, e) => { if (!it.IsGroup || ReferenceEquals(dragItem, it)) return; DropInto(it, e); e.Handled = true; };
+                rail.Children.Add(b);
+            }
+            if (Store.C.Shelf.Count == 0)
+                rail.Children.Add(new TextBlock { Text = "拖文件\n到这里", FontSize = 11.5 * Theme.FontScale, Foreground = Theme.Sub, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 20, 0, 0) });
+        }
+
+        static bool Exists(string p) { return File.Exists(p) || Directory.Exists(p); }
+        void SaveShelf() { Store.Save(); RebuildRail(); if (skinFor != null) ShowSkin(skinFor); else if (flyItem != null) ShowFlyout(flyItem); }
+
+        void OpenShelf(ShelfItem it)
+        {
+            if (it.IsGroup || Directory.Exists(it.Path)) { if (flyItem == it) CloseFlyout(); else { flyDir = null; flyWere.Clear(); flyMax = 120; ShowFlyout(it); } }
+            else OpenPath(it.Path);
+        }
+        void OpenPath(string p)
+        {
+            if (!Exists(p)) { Held(() => Ui.Say("文件不存在，可能已被移动或删除：\n" + p)); return; }
+            Util.Start(p); Leave();
+        }
+
+        // Click opens, press and move drags the files out into any other program. Originals are never moved.
+        void Draggable(FrameworkElement e, object item, Func<string[]> paths, Action click)
+        {
+            Draggable(e, item, () =>
+            {
+                var files = paths().Where(Exists).ToArray();
+                var data = new DataObject(DragFormat, "1");
+                if (files.Length > 0) data.SetData(DataFormats.FileDrop, files);
+                return data;
+            }, DragDropEffects.Copy | DragDropEffects.Link, click);
+        }
+
+        void Draggable(FrameworkElement e, object item, Func<DataObject> data, DragDropEffects effects, Action click)
+        {
+            e.MouseLeftButtonDown += (s, x) => { dragStart = x.GetPosition(this); dragItem = item; dragged = false; e.CaptureMouse(); x.Handled = true; };
+            e.MouseMove += (s, x) =>
+            {
+                if (x.LeftButton != MouseButtonState.Pressed || dragItem != item || dragged) return;
+                var d = x.GetPosition(this) - dragStart;
+                if (Math.Abs(d.X) < 6 && Math.Abs(d.Y) < 6) return;
+                dragged = true; e.ReleaseMouseCapture();
+                Held(() => DragDrop.DoDragDrop(e, data(), effects));
+                dragItem = null; dropLine.Visibility = Visibility.Collapsed;
+                Apply(snap); // catch up with what changed meanwhile
+            };
+            e.MouseLeftButtonUp += (s, x) => { bool c = dragItem == item && !dragged && e.IsMouseOver; dragItem = null; e.ReleaseMouseCapture(); if (c) click(); };
+        }
+
+        static DragDropEffects DropEffect(DragEventArgs e)
+        {
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop) && !e.Data.GetDataPresent(DragFormat)) return DragDropEffects.None;
+            // Link first: the shelf only remembers where a file is.
+            return (e.AllowedEffects & DragDropEffects.Link) != 0 ? DragDropEffects.Link : e.AllowedEffects & DragDropEffects.Copy;
+        }
+
+        void DropInto(ShelfItem group, DragEventArgs e)
+        {
+            var files = e.Data.GetData(DataFormats.FileDrop) as string[];
+            if (files == null) return;
+            foreach (string f in files) if (!group.Items.Contains(f)) group.Items.Add(f);
+            var own = dragItem as ShelfItem;
+            if (own != null && !own.IsGroup) Store.C.Shelf.Remove(own); // moved from the rail into the group
+            SaveShelf();
+        }
+
+        void DropOnRail(DragEventArgs e)
+        {
+            var list = Store.C.Shelf;
+            int at = rail.Children.OfType<Border>().TakeWhile(b => e.GetPosition(b).Y > b.ActualHeight / 2).Count();
+            var own = dragItem as ShelfItem;
+            if (own != null)
+            {
+                int from = list.IndexOf(own);
+                if (from < 0) return;
+                list.RemoveAt(from); if (at > from) at--;
+                list.Insert(Math.Min(at, list.Count), own);
+            }
+            else
+            {
+                var files = e.Data.GetData(DataFormats.FileDrop) as string[];
+                if (files == null) return;
+                AddFiles(files, at);
+            }
+            SaveShelf();
+        }
+
+        static void AddFiles(IEnumerable<string> files, int at)
+        {
+            var list = Store.C.Shelf;
+            foreach (string f in files)
+                if (!list.Any(i => i.Path == f)) list.Insert(Math.Min(at++, list.Count), new ShelfItem { Path = f });
+        }
+
+        // ---------- flyout ----------
+
+        void CloseFlyout() { if (flyItem == null && !settingsOpen && !stashOpen && !centerOpen && !launchOpen) return; flyItem = skinFor = null; settingsOpen = stashOpen = centerOpen = launchOpen = false; flyout.Visibility = Visibility.Collapsed; RebuildRail(); }
+
+        // Folders open in place: where we are below (or above) the folder of the shelf, null at its own.
+        string flyDir; int flyMax = 120;
+        readonly Dictionary<string, double> flyWere = new Dictionary<string, double>(); // how far down each folder was
+
+        void Go(string dir)
+        {
+            var it = flyItem;
+            string from = flyDir ?? it.Path ?? "";
+            if (flyScroll != null) flyWere[from] = flyScroll.VerticalOffset;
+            flyDir = dir == null || !it.IsGroup && Same(dir, it.Path) ? null : dir;
+            flyScroll = null; flyMax = 120;
+            double at; flyWere.TryGetValue(flyDir ?? it.Path ?? "", out at);
+            ShowFlyout(it, at);
+        }
+        static bool Same(string a, string b) { return string.Equals(a.TrimEnd('\\'), b.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase); }
+        // The folder above: "" is the group itself, null means there is none.
+        string Upper()
+        {
+            if (flyItem.IsGroup && (flyDir == null || flyItem.Items.Any(p => Same(p, flyDir)))) return flyDir == null ? null : "";
+            return Path.GetDirectoryName((flyDir ?? flyItem.Path).TrimEnd('\\'));
+        }
+        void Up() { string u = Upper(); if (u != null) Go(u == "" ? null : u); }
+        void OpenHere(string p) { if (Directory.Exists(p)) Go(p); else OpenPath(p); }
+
+        void ShowFlyout(ShelfItem it, double at = 0)
+        {
+            bool opening = flyout.Visibility != Visibility.Visible;
+            if (!opening && flyItem == it && skinFor == null && flyScroll != null) at = flyScroll.VerticalOffset; // redrawn in place
+            if (!it.IsGroup && !Directory.Exists(it.Path) || !Store.C.Shelf.Contains(it)) { CloseFlyout(); return; }
+            if (flyItem != it || flyDir != null && !Directory.Exists(flyDir)) flyDir = null;
+            flyItem = it; skinFor = null; settingsOpen = stashOpen = centerOpen = launchOpen = false;
+            bool group = it.IsGroup && flyDir == null; string dir = flyDir ?? it.Path;
+            var paths = new List<string>(); string error = null; int more = 0;
+            if (group) paths.AddRange(it.Items);
+            else
+                try
+                {
+                    var found = new DirectoryInfo(dir).EnumerateFileSystemInfos()
+                        .Where(f => (f.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0)
+                        .OrderByDescending(f => f.LastWriteTime).Select(f => f.FullName).ToList();
+                    paths.AddRange(found.Take(flyMax)); more = found.Count - paths.Count;
+                }
+                catch (Exception e) { error = "读不到这个文件夹：" + e.Message; }
+            bool list = group ? it.ListView : Store.C.FolderListView;
+
+            var head = new DockPanel { Background = Brushes.Transparent, Margin = new Thickness(18, 14, 12, 10) };
+            head.MouseRightButtonUp += (s, e) => { e.Handled = true; Up(); };
+            var tools = new StackPanel { Orientation = Orientation.Horizontal };
+            DockPanel.SetDock(tools, Dock.Right);
+            Action<bool> setView = v => { if (group) it.ListView = v; else Store.C.FolderListView = v; flyScroll = null; SaveShelf(); };
+            var bg = Ui.Button("\uF0E2", "网格", () => setView(false)); var bl = Ui.Button("\uEA37", "列表", () => setView(true));
+            (list ? bl : bg).Background = Theme.Active;
+            tools.Children.Add(bg); tools.Children.Add(bl);
+            if (!group) tools.Children.Add(Ui.Button("\uE838", "在资源管理器中打开", () => OpenPath(dir)));
+            var pin = Ui.Button(pinned ? "\uE77A" : "\uE718", pinned ? "取消固定" : "固定，不自动收起", () => { pinned = !pinned; ShowFlyout(it); });
+            if (pinned) pin.Background = Theme.Active;
+            tools.Children.Add(pin);
+            Border dots = null;
+            dots = Ui.Button("\uE712", "更多", () => Pop(ShelfMenu(it), dots));
+            if (flyDir == null) tools.Children.Add(dots); // its commands are about the item on the shelf
+            head.Children.Add(tools);
+            string upper = Upper();
+            if (upper != null)
+            {
+                var up = Ui.Button("\uE76B", "上一级：" + (upper == "" ? it.Title : Util.FileTitle(upper)), Up, 30, 12);
+                up.Margin = new Thickness(-8, 0, 4, 0); head.Children.Add(up);
+            }
+            var title = Ui.Text(flyDir == null ? it.Title : Util.FileTitle(flyDir), 15, Theme.Text, true);
+            if (!group) Ui.Tip(title, dir, PlacementMode.Bottom);
+            head.Children.Add(title);
+
+            Panel body = list ? (Panel)new StackPanel { Margin = new Thickness(10, 0, 10, 10) } : new WrapPanel { Margin = new Thickness(9, 0, 0, 10) };
+            Action<string> add = p =>
+            {
+                var img = Ui.Img(list ? 24 : 60); Icons.Shell(img, p, list ? 48 : 128);
+                var name = Ui.Text(Util.FileTitle(p), 12.5, Theme.Text);
+                Border b;
+                if (list)
+                {
+                    var d = new DockPanel(); img.Margin = new Thickness(0, 0, 10, 0);
+                    d.Children.Add(img); d.Children.Add(name);
+                    b = Ui.Hoverable(d, 8); b.Padding = new Thickness(9, 6, 9, 6);
+                }
+                else
+                {
+                    var s = new StackPanel(); img.Margin = new Thickness(0, 0, 0, 6);
+                    name.TextWrapping = TextWrapping.Wrap; name.TextAlignment = TextAlignment.Center; name.MaxHeight = 35 * Theme.FontScale;
+                    s.Children.Add(img); s.Children.Add(name);
+                    b = Ui.Hoverable(s, 12); b.Width = 114; b.Height = 122; b.Padding = new Thickness(6, 9, 6, 4); b.Margin = new Thickness(1.5);
+                }
+                b.CacheMode = new BitmapCache { RenderAtScale = K, SnapsToDevicePixels = true }; // scaled pictures are slow to draw again at every step
+                if (!Exists(p)) b.Opacity = 0.4;
+                Ui.Tip(b, Util.FileTitle(p), PlacementMode.Bottom);
+                Draggable(b, p, () => new[] { p }, () => OpenHere(p));
+                var menu = Menu();
+                menu.Items.Add(Ui.Item("打开", () => OpenHere(p)));
+                if (Directory.Exists(p)) menu.Items.Add(Ui.Item("在资源管理器中打开", () => OpenPath(p)));
+                menu.Items.Add(Ui.Item("打开所在位置", () => Reveal(p)));
+                if (group) menu.Items.Add(Ui.Item("从分组移除", () => { it.Items.Remove(p); SaveShelf(); }));
+                else menu.Items.Add(Ui.Item("放到文件架", () => { AddFiles(new[] { p }, int.MaxValue); SaveShelf(); }));
+                b.ContextMenu = menu;
+                body.Children.Add(b);
+            };
+            // What fits on the screen at once, the rest in small portions so that nothing stalls.
+            int next = Math.Max(24, at <= 0 ? 0 : list ? (int)((at + 1000) / 30) : ((int)((at + 1000) / 120) + 1) * 3);
+            foreach (string p in paths.Take(next)) add(p); Action rest = null;
+            rest = () =>
+            {
+                if (flyItem != it || !flyout.IsAncestorOf(body)) return;
+                foreach (string p in paths.Skip(next).Take(12)) add(p);
+                next += 12;
+                if (next < paths.Count) Dispatcher.BeginInvoke(rest, DispatcherPriority.Background);
+            };
+            if (next < paths.Count) Dispatcher.BeginInvoke(rest, DispatcherPriority.Background);
+            string note = error ?? (paths.Count == 0 ? (group ? "把文件拖到这里" : "文件夹是空的") : more > 0 ? "还有 " + more + " 个，点这里再显示一些" : null);
+            var box = new DockPanel();
+            DockPanel.SetDock(head, Dock.Top); box.Children.Add(head);
+            if (note != null)
+            {
+                var n = new TextBlock { Text = note, FontSize = 12 * Theme.FontScale, Foreground = Theme.Sub, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Margin = new Thickness(18, 8, 18, 14) };
+                if (more > 0) { n.Background = Brushes.Transparent; n.Foreground = Theme.Accent; Ui.Click(n, () => { flyMax += 240; ShowFlyout(it); }); }
+                DockPanel.SetDock(n, Dock.Bottom); box.Children.Add(n);
+            }
+            var sv = flyScroll = Scroll(body, true);
+            if (at > 0) sv.Loaded += (s, e) => sv.ScrollToVerticalOffset(at);
+            box.Children.Add(sv);
+            OpenFlyout(box, opening);
+        }
+
+        void OpenFlyout(UIElement box, bool opening)
+        {
+            // A transparent fill makes the whole flyout accept drops.
+            flyout.Child = new Border { Background = Brushes.Transparent, Child = box };
+            flyout.Visibility = Visibility.Visible;
+            bool other = flyout.Width != FlyW;
+            if (other) { flyout.Width = FlyW; flyShadow.Width = FlyW + 48; Width = (RailW + MainW + FlyW + 60) * Zoom; }
+            if (opening || other || flyout.Background == Theme.Panel) Glaze(flyout, 2 * Gap + RailW + MainW, FlyW);
+            RebuildRail();
+        }
+
+        void Reveal(string p) { Util.Start("explorer.exe", "/select,\"" + p + "\""); Leave(); }
+
+        // ---------- menus and dialogs ----------
+
+        void Held(Action a) { held++; try { a(); } finally { held--; } }
+        // Every row has a menu, few are ever opened: the look is put on when one is about to show.
+        static void Dress(ContextMenu m)
+        {
+            if (m == null || m.Resources.MergedDictionaries.Contains(Theme.Looks)) return;
+            m.Resources.MergedDictionaries.Clear(); m.Resources.MergedDictionaries.Add(Theme.Looks); m.Style = (Style)Theme.Looks[typeof(ContextMenu)];
+        }
+        void DressOpening(object sender, ContextMenuEventArgs e)
+        {
+            for (var x = e.OriginalSource as DependencyObject; x != null; x = x is Visual ? VisualTreeHelper.GetParent(x) : LogicalTreeHelper.GetParent(x))
+            {
+                var f = x as FrameworkElement;
+                if (f != null && f.ContextMenu != null) { Dress(f.ContextMenu); return; }
+            }
+        }
+
+        ContextMenu Menu()
+        {
+            var m = new ContextMenu { FontFamily = Theme.Font };
+            m.Opened += (s, e) => { if (!menus.Contains(m)) menus.Add(m); };
+            return m;
+        }
+        void Pop(ContextMenu m, UIElement at)
+        {
+            Native.SetForegroundWindow(hwnd); Dress(m);
+            m.PlacementTarget = at; m.Placement = at == null ? PlacementMode.MousePoint : PlacementMode.Bottom; m.IsOpen = true;
+        }
+
+        ContextMenu ShelfMenu(ShelfItem it)
+        {
+            var m = Menu();
+            if (it.IsGroup)
+            {
+                m.Items.Add(Ui.Item("添加文件…", () => PickFiles(f => { it.Items.AddRange(f.Where(p => !it.Items.Contains(p))); SaveShelf(); })));
+                m.Items.Add(Ui.Item("重命名…", () => Held(() =>
+                {
+                    var r = Ui.Ask("重命名分组", new[] { "名称" }, new[] { it.Name });
+                    if (r != null && r[0].Length > 0) { it.Name = r[0]; SaveShelf(); }
+                })));
+                m.Items.Add(Ui.Item("换图标…", () => ShowSkin(it)));
+                m.Items.Add(Ui.Item("移除分组（不删除文件）", () => Remove(it)));
+                return m;
+            }
+            m.Items.Add(Ui.Item("打开", () => OpenPath(it.Path)));
+            m.Items.Add(Ui.Item("打开所在位置", () => Reveal(it.Path)));
+            m.Items.Add(Ui.Item("换图标…", () => ShowSkin(it)));
+            m.Items.Add(Ui.Item("改显示的名字…", () => RenameShelf(it)));
+            var groups = Store.C.Shelf.Where(g => g.IsGroup).ToList();
+            if (groups.Count > 0)
+            {
+                var sub = Ui.Item("移入分组", null);
+                foreach (var x in groups)
+                {
+                    var g = x;
+                    sub.Items.Add(Ui.Item(g.Name, () => { if (!g.Items.Contains(it.Path)) g.Items.Add(it.Path); Store.C.Shelf.Remove(it); SaveShelf(); }));
+                }
+                m.Items.Add(sub);
+            }
+            m.Items.Add(Ui.Item("从文件架移除（不删除文件）", () => Remove(it)));
+            return m;
+        }
+        void Remove(ShelfItem it) { DropPicture(it); Store.C.Shelf.Remove(it); SaveShelf(); }
+
+        void PickFiles(Action<string[]> done)
+        {
+            Held(() =>
+            {
+                var d = new Microsoft.Win32.OpenFileDialog { Multiselect = true, Title = "选择文件", DereferenceLinks = false };
+                if (d.ShowDialog() == true) done(d.FileNames);
+            });
+        }
+
+        void AddMenu()
+        {
+            var m = Menu();
+            m.Items.Add(Ui.Item("添加文件…", () => PickFiles(f => { AddFiles(f, int.MaxValue); SaveShelf(); })));
+            m.Items.Add(Ui.Item("添加文件夹…", () => Held(() =>
+            {
+                using (var d = new WF.FolderBrowserDialog { Description = "选择要放到文件架的文件夹" })
+                    if (d.ShowDialog() == WF.DialogResult.OK) { AddFiles(new[] { d.SelectedPath }, int.MaxValue); SaveShelf(); }
+            })));
+            m.Items.Add(Ui.Item("新建分组…", () => Held(() =>
+            {
+                var r = Ui.Ask("新建分组", new[] { "名称" }, new[] { "文件" });
+                if (r == null || r[0].Length == 0) return;
+                var g = new ShelfItem { Name = r[0], Items = new List<string>() };
+                Store.C.Shelf.Add(g); Store.Save(); ShowFlyout(g);
+            })));
+            Pop(m, null);
+        }
+
+        void PinApps()
+        {
+            PickFiles(f =>
+            {
+                foreach (string p in f)
+                {
+                    var a = Util.AppFromFile(p);
+                    if (a != null && !Store.C.Apps.Any(x => x.Key == a.Key)) Store.C.Apps.Add(a);
+                }
+                Store.Save(); RebuildGrid();
+                if (settingsOpen) ShowSettings();
+            });
+        }
+
+        void EditSite(SiteItem site)
+        {
+            Held(() =>
+            {
+                var r = Ui.Ask(site == null ? "添加常用网站" : "编辑网站", new[] { "网址", "名称（可不填）" }, site == null ? new[] { "https://", "" } : new[] { site.Url, site.Name });
+                if (r == null) return;
+                string url = r[0].Contains("://") ? r[0] : "https://" + r[0];
+                Uri u;
+                if (!Uri.TryCreate(url, UriKind.Absolute, out u) || !(u.Scheme == "http" || u.Scheme == "https") || u.Host.Length == 0) { Ui.Say("网址不正确：" + r[0]); return; }
+                if (site == null) Store.C.Sites.Add(site = new SiteItem());
+                site.Url = url; site.Name = r[1].Length > 0 ? r[1] : u.Host.Replace("www.", "");
+                Store.Save(); RebuildGrid();
+                if (settingsOpen) ShowSettings();
+            });
+        }
+    }
+}

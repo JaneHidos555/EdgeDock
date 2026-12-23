@@ -1,0 +1,149 @@
+using System;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace EdgeDock
+{
+    // Dragging the edges of the panel, and the small load meter that opens the task manager.
+    public partial class PanelWindow
+    {
+        public const int MinWide = 270, MaxWide = 640, MinHigh = 360;
+        double PanelW { get { return Math.Max(MinWide, Math.Min(MaxWide, Store.C.PanelWidth)); } }
+        double MainW { get { return PanelW - RailW; } }
+        int MaxHigh { get { return (int)((shown ? area.Height : System.Windows.Forms.Screen.PrimaryScreen.WorkingArea.Height) / K - 40); } }
+        FrameworkElement panelShadow, flyShadow;
+
+        // The panel stays centred, so its height grows on both sides at once.
+        FrameworkElement Grips()
+        {
+            var frame = new Grid { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = panel.Margin };
+            foreach (var p in new[] { WidthProperty, HeightProperty }) frame.SetBinding(p, new System.Windows.Data.Binding(p.Name) { Source = panel });
+            frame.Children.Add(Grip(1, 0, HorizontalAlignment.Right, VerticalAlignment.Stretch, Cursors.SizeWE));
+            frame.Children.Add(Grip(0, -1, HorizontalAlignment.Stretch, VerticalAlignment.Top, Cursors.SizeNS));
+            frame.Children.Add(Grip(0, 1, HorizontalAlignment.Stretch, VerticalAlignment.Bottom, Cursors.SizeNS));
+            frame.Children.Add(Grip(1, 1, HorizontalAlignment.Right, VerticalAlignment.Bottom, Cursors.SizeNWSE));
+            return frame;
+        }
+
+        FrameworkElement Grip(int dx, int dy, HorizontalAlignment h, VerticalAlignment v, Cursor cursor)
+        {
+            bool corner = dx != 0 && dy != 0;
+            var mark = new Border { Background = Theme.Track, CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
+            if (dx != 0) { mark.Width = 4; mark.Height = 44; } else { mark.Width = 44; mark.Height = 4; }
+            var g = new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)), // not quite invisible, or Windows lets the mouse through
+                HorizontalAlignment = h, VerticalAlignment = v, Cursor = cursor, Child = corner ? null : mark, Tag = "grip" + dx + dy
+            };
+            if (dx != 0) { g.Width = corner ? 18 : 9; g.Margin = new Thickness(0, 0, -3, corner ? -3 : 0); }
+            if (dy != 0) { g.Height = corner ? 18 : 8; if (!corner) g.Margin = new Thickness(24, dy < 0 ? -3 : 0, 24, dy > 0 ? -3 : 0); }
+            Native.POINT from = new Native.POINT(); double w0 = 0, h0 = 0; bool on = false;
+            g.MouseEnter += (s, e) => mark.Visibility = Visibility.Visible;
+            g.MouseLeave += (s, e) => { if (!on) mark.Visibility = Visibility.Collapsed; };
+            g.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                if (e.ClickCount == 2) { if (dx != 0) Store.C.PanelWidth = 340; if (dy != 0) Store.C.PanelHeight = 780; Store.Save(); Relayout(); return; }
+                Native.GetCursorPos(out from); w0 = PanelW; h0 = panel.Height; on = true; held++;
+                Width = (MaxWide + FlyW + 60) * Zoom; // room to grow, once instead of at every step
+                g.CaptureMouse();
+            };
+            g.MouseMove += (s, e) =>
+            {
+                if (!on) return;
+                Native.POINT c; Native.GetCursorPos(out c);
+                Resize(dx == 0 ? w0 : w0 + (c.X - from.X) / K, dy == 0 ? h0 : h0 + 2 * dy * (c.Y - from.Y) / K);
+            };
+            g.MouseLeftButtonUp += (s, e) => { e.Handled = true; g.ReleaseMouseCapture(); };
+            g.LostMouseCapture += (s, e) =>
+            {
+                if (!on) return;
+                on = false; held--; Store.Save();
+                Dispatcher.BeginInvoke(new Action(Relayout)); // glass and everything else for the new size
+            };
+            return g;
+        }
+
+        // Cheap enough to follow the mouse.
+        void Resize(double w, double h)
+        {
+            Store.C.PanelWidth = (int)Math.Round(Math.Max(MinWide, Math.Min(MaxWide, w)));
+            if (Math.Abs(h - panel.Height) >= 1)
+            {
+                int max = MaxHigh, now = (int)Math.Round(Math.Max(MinHigh, h));
+                Store.C.PanelHeight = now >= max ? 9999 : now; // as high as the screen allows, on any screen
+                panel.Height = flyout.Height = Math.Min(now, max);
+            }
+            panel.Width = PanelW;
+            flyout.Margin = new Thickness(Gap + PanelW + Gap, 0, 0, 0);
+            panelShadow.Width = PanelW + 48;
+            flyShadow.Margin = new Thickness(flyout.Margin.Left - 24, 0, 0, 0);
+            FitTiles();
+        }
+
+        // Spreads the symbols over the whole width.
+        void FitTiles()
+        {
+            double w = MainW - 24 - 2;
+            double t = w - 2 * TilePad - 2;
+            grid.ItemWidth = t / Math.Floor(t / 42) - 0.01;
+            trayRow.ItemWidth = (w - 12) / Math.Floor((w - 12) / 28.5) - 0.01;
+        }
+
+        // ---------- load meter ----------
+
+        [StructLayout(LayoutKind.Sequential)] struct MEMORY { public int size, load; public ulong a, b, c, d, e, f, g; }
+        [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref MEMORY m);
+        [DllImport("kernel32.dll")] static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
+        long idle0, busy0; DateTime loadAt;
+        TextBlock cpuText, memText; Border cpuBar, memBar;
+        const double MeterW = 46, TilePad = 5;
+
+        FrameworkElement Meter()
+        {
+            var p = new StackPanel { Width = MeterW };
+            Action<string, bool> line = (name, cpu) =>
+            {
+                var d = new DockPanel(); var n = Ui.Text("–", 10.5, Theme.Text, true); DockPanel.SetDock(n, Dock.Right);
+                d.Children.Add(n); d.Children.Add(Ui.Text(name, 10.5, Theme.Sub));
+                var bar = new Border { Height = 3, CornerRadius = new CornerRadius(1.5), Background = Theme.Accent, HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
+                p.Children.Add(d);
+                p.Children.Add(new Border { Height = 3, CornerRadius = new CornerRadius(1.5), Background = Theme.Track, Margin = new Thickness(0, 3, 0, cpu ? 7 : 1), Child = bar });
+                if (cpu) { cpuText = n; cpuBar = bar; } else { memText = n; memBar = bar; }
+            };
+            line("CPU", true); line("内存", false);
+            var b = Ui.Hoverable(p, 11);
+            b.Padding = new Thickness(6, 6, 6, 7); b.HorizontalAlignment = HorizontalAlignment.Center; b.Margin = new Thickness(0, 4, 0, 4);
+            Ui.Tip(b, "打开任务管理器", PlacementMode.Right);
+            Ui.Click(b, () => { Util.Start("taskmgr.exe"); Leave(); });
+            if (Store.C.Hidden.Contains("perf")) b.Visibility = Visibility.Collapsed;
+            loadAt = DateTime.MinValue; ReadLoad();
+            return b;
+        }
+
+        // Once a second while the panel is open.
+        void ReadLoad()
+        {
+            if (Store.C.Hidden.Contains("perf")) return;
+            long idle, kernel, user;
+            if (GetSystemTimes(out idle, out kernel, out user))
+            {
+                long all = kernel + user; // kernel time includes idle time
+                if ((DateTime.Now - loadAt).TotalSeconds < 5 && all > busy0) Show(cpuText, cpuBar, 100.0 * (1 - (idle - idle0) / (double)(all - busy0)));
+                idle0 = idle; busy0 = all; loadAt = DateTime.Now;
+            }
+            var m = new MEMORY { size = Marshal.SizeOf(typeof(MEMORY)) };
+            if (GlobalMemoryStatusEx(ref m)) Show(memText, memBar, m.load);
+        }
+        static void Show(TextBlock t, Border b, double v)
+        {
+            v = Math.Max(0, Math.Min(100, v)); string s = Math.Round(v) + "%";
+            if (t.Text == s) return;
+            t.Text = s; b.Width = MeterW * v / 100;
+        }
+    }
+}

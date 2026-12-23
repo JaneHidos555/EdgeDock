@@ -1,0 +1,202 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using WF = System.Windows.Forms;
+
+namespace EdgeDock
+{
+    // The "about" page of the settings: version, log, what has changed, and the way out.
+    public partial class PanelWindow
+    {
+        // Newest first. Each line is a title and what it means for the user.
+        static readonly string[][] Changes =
+        {
+            new[] { "v1.5.3",
+                "用户交流群|在“关于”页点开就能看到二维码。" },
+            new[] { "v1.5.2",
+                "应用区可以折叠|点“应用”右边的箭头收起或展开，下次打开还是你上次的样子。" },
+            new[] { "v1.5.1",
+                "深色更好看|深色玻璃不再发灰，边缘也干净了；强调色在深色里更鲜亮。" },
+            new[] { "v1.5.0",
+                "文件夹直接在面板里打开|点文件夹会在原处进入下一级，点左上角的箭头、在顶部空白处右键，或按鼠标侧键，都能回到上一级；要用资源管理器，点右上角的文件夹图标。",
+                "文字不再跳动|修复滚动停下后，文字还会模糊、跳动一两秒的问题，字也更清楚。",
+                "文件夹图标不再带黑底|缩略图有问题的文件夹，改用普通文件夹图标。" },
+            new[] { "v1.4.0",
+                "整套界面重做|每组内容放进一张白色卡片，图标不再各带一个灰底，层次更清楚；玻璃和深色也一起调整了。",
+                "菜单和弹窗|右键菜单、改名、确认、快捷键这些窗口换成和面板一致的样式。",
+                "Muse 等商店应用|exe 里没带图标的程序，现在显示它真正的图标和名字。",
+                "暂存的新图标|左上角换成彩色收纳盒，和文件夹图标一眼就能分开。",
+                "开关和滑块|打开和关闭一眼就能分清，选中的选项更明显。" },
+            new[] { "v1.3.0",
+                "启动台|按 Alt + Q 或点放大镜，打几个字就能找到应用，回车打开；支持拼音和首字母，桌面上的快捷方式也找得到。" },
+            new[] { "v1.2.0",
+                "换屏不再变糊|接上或拔掉显示器后，面板会按新屏幕的缩放重新画，不用重开。",
+                "记住上次的位置|面板收起再出来，打开的文件夹、暂存和翻到的位置都还在。",
+                "修改暂存的文字|文字卡片上多了编辑按钮，改完回车保存。",
+                "文件架换图标|文件夹可以换颜色、加符号或文字、用自己的图片，还能在图标下面显示名字。",
+                "滚动更顺|滚轮改成平滑滚动，图片多的时候也不卡。",
+                "节电模式直接切换|用电池时在控制中心点一下就行；插着电源时仍要去 Windows 设置里开。" },
+            new[] { "v1.1.0",
+                "设置分类|设置按通用、外观、大小、显示内容、网站和应用、关于分开，不用一直往下滑。",
+                "关于页面|可以查看版本和更新日志，打开或清空错误日志，导出诊断信息。",
+                "呼出更灵敏|鼠标碰一下左边缘就会出来，不用再停一会儿。",
+                "复制不再卡住|别的程序占着剪贴板时，面板也能照常使用。",
+                "按时收回|修复面板有时一直留着的问题；固定后左下角会显示图钉，点一下就取消。" },
+            new[] { "v1.0.0",
+                "侧边栏|网页、对话、笔记和窗口排成一列，点一下就切过去，可以拖动排序、自建分组。",
+                "文件架|常用文件夹和文件放在左侧，点开就能用，也能拖着文件放进窗口。",
+                "暂存|文字、图片和文件先放一放，支持多个对话和时间轴。",
+                "控制中心|调亮度和音量，开关 Wi-Fi、蓝牙和深色模式，查看月历。",
+                "任务栏和托盘|可以隐藏系统任务栏，托盘图标也能在面板里点。",
+                "外观|经典、液态玻璃、磨砂玻璃三种质感，颜色、字体和大小都能调。" }
+        };
+        bool allChanges;
+
+        void AboutPage(Panel p)
+        {
+            var c = Store.C;
+            var g = Group(p); ((Border)g.Parent).Margin = new Thickness(0, 6, 0, 0);
+            var top = new DockPanel { Margin = new Thickness(10, 10, 10, 11) };
+            var logo = Ui.Img(48); Icons.Shell(logo, System.Reflection.Assembly.GetExecutingAssembly().Location, 96);
+            logo.Margin = new Thickness(0, 0, 13, 0); top.Children.Add(logo);
+            var name = new StackPanel { Orientation = Orientation.Horizontal };
+            name.Children.Add(Ui.Text("EdgeDock", 16, Theme.Text, true));
+            name.Children.Add(new Border { Background = Theme.Hover, CornerRadius = new CornerRadius(9), Padding = new Thickness(8, 1, 8, 2), Margin = new Thickness(9, 1, 0, 0), Child = Ui.Text(Program.Version, 11.5, Theme.Sub, true) });
+            var about = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            about.Children.Add(name); about.Children.Add(Note("窗口、文件、暂存，都收在屏幕左边。"));
+            top.Children.Add(about); g.Children.Add(top);
+
+            g = Group(p); ((Border)g.Parent).Margin = new Thickness(0, 10, 0, 0);
+            if (Fold(g, "group", "\uE716", "用户交流群", "遇到问题、想要新功能，都可以来群里聊聊"))
+            {
+                if (DateTime.Today <= GroupUntil) Codes(g, "group.png|微信扫码进群|" + GroupUntil.ToString("M 月 d 日") + "前有效");
+                else { var late = Note("这个二维码已经过期了。请更新到新版本，或者找发给你软件的人要一个新的。"); late.Margin = new Thickness(37, 0, 12, 12); g.Children.Add(late); }
+            }
+
+            Heading(p, "问题排查");
+            g = Group(p);
+            Toggle(g, "记录错误日志", !c.NoLog, v => { c.NoLog = !v; Store.Save(); ShowSettings(); }, "程序出错时记在这台电脑上，不会上传。");
+            long size = File.Exists(Util.LogFile) ? new FileInfo(Util.LogFile).Length : 0;
+            var acts = new StackPanel { Orientation = Orientation.Horizontal };
+            if (size > 0)
+            {
+                acts.Children.Add(Act("查看", () => { Util.Start(Util.LogFile); Leave(); }));
+                acts.Children.Add(Act("清空", () => { try { File.Delete(Util.LogFile); } catch (IOException e) { Held(() => Ui.Say("清空失败：" + e.Message)); } ShowSettings(); }));
+            }
+            Line(g, "日志文件", acts, size == 0 ? "没有记录到错误" : "当前 " + (size < 1024 ? "1" : (size / 1024).ToString()) + " KB，最多约 200 KB");
+            Line(g, "诊断信息", Act("导出…", ExportReport), "版本、系统和错误日志，存成一个文本文件，方便反馈问题。");
+            Line(g, "配置文件夹", Act("打开", () => { Util.Start(Store.Dir); Leave(); }), "设置和暂存的内容都在这里。");
+
+            Heading(p, "更新日志");
+            g = Group(p);
+            foreach (var v in allChanges ? Changes : Changes.Take(1))
+            {
+                if (g.Children.Count > 0) g.Children.Add(new Border { Height = 1, Background = Theme.Line, Margin = new Thickness(9, 4, 9, 4) });
+                var head = Ui.Text(v[0], 13, Theme.Text, true); head.Margin = new Thickness(9, 7, 9, 3); g.Children.Add(head);
+                foreach (string line in v.Skip(1))
+                {
+                    var part = line.Split('|');
+                    var row = new DockPanel { Margin = new Thickness(10, 2, 9, 5) };
+                    row.Children.Add(new TextBlock { Text = "•", FontSize = 12 * Theme.FontScale, Foreground = Theme.Sub, Width = 13 });
+                    var t = Note(""); t.Margin = new Thickness(0);
+                    t.Inlines.Add(new Run(part[0] + "　") { Foreground = Theme.Text, FontWeight = FontWeights.SemiBold });
+                    t.Inlines.Add(new Run(part[1]));
+                    row.Children.Add(t); g.Children.Add(row);
+                }
+            }
+            var more = Act(allChanges ? "只看最新版本" : "显示全部 " + Changes.Length + " 个版本", () => { allChanges = !allChanges; ShowSettings(); });
+            more.HorizontalAlignment = HorizontalAlignment.Left; more.Margin = new Thickness(2, 5, 0, 0); p.Children.Add(more);
+
+            g = Group(p); ((Border)g.Parent).Margin = new Thickness(0, 12, 0, 0);
+            Line(g, "退出 EdgeDock", Act("退出", () => Application.Current.Shutdown(), Danger), "要再打开，双击 EdgeDock.exe。");
+        }
+
+        // WeChat lets a group code live for a week; a new version brings a new one.
+        static readonly DateTime GroupUntil = new DateTime(2026, 12, 30);
+        readonly HashSet<string> aboutOpen = new HashSet<string>();
+
+        // A line that opens to show more below it.
+        bool Fold(Panel g, string id, string glyph, string label, string note)
+        {
+            bool open = aboutOpen.Contains(id);
+            var d = Line(g, label, Ui.Glyph(open ? "\uE70D" : "\uE76C", 10, Theme.Sub), note);
+            var i = Ui.Glyph(glyph, 16, Theme.Accent); i.Margin = new Thickness(1, 0, 12, 0); DockPanel.SetDock(i, Dock.Left); d.Children.Insert(0, i);
+            d.Background = Brushes.Transparent;
+            Ui.Click(d, () => { if (!aboutOpen.Remove(id)) aboutOpen.Add(id); ShowSettings(); });
+            return open;
+        }
+
+        // Codes to scan, always dark on white. Each is a file, a name and a remark.
+        static void Codes(Panel g, params string[] codes)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 12) };
+            double size = codes.Length > 1 ? 122 : 186;
+            foreach (string c in codes)
+            {
+                var part = c.Split('|');
+                var pic = new BitmapImage();
+                using (var s = typeof(PanelWindow).Assembly.GetManifestResourceStream(part[0])) { pic.BeginInit(); pic.CacheOption = BitmapCacheOption.OnLoad; pic.StreamSource = s; pic.EndInit(); }
+                pic.Freeze();
+                var img = Ui.Img(size); img.Source = pic;
+                var one = new StackPanel { Margin = new Thickness(7, 0, 7, 0) };
+                one.Children.Add(new Border { Background = Brushes.White, CornerRadius = new CornerRadius(10), Padding = new Thickness(10), BorderBrush = Theme.Line, BorderThickness = new Thickness(1), Child = img });
+                var name = Ui.Text(part[1], 12.5, Theme.Text, true); name.HorizontalAlignment = HorizontalAlignment.Center; name.Margin = new Thickness(0, 7, 0, 0); one.Children.Add(name);
+                if (part[2].Length > 0) { var n = Note(part[2]); n.HorizontalAlignment = HorizontalAlignment.Center; one.Children.Add(n); }
+                row.Children.Add(one);
+            }
+            g.Children.Add(row);
+        }
+
+        static Brush Danger { get { return Theme.Dark ? Brushes.Salmon : Brushes.Firebrick; } }
+
+        static TextBlock Note(string s)
+        {
+            return new TextBlock { Text = s, FontSize = 11.5 * Theme.FontScale, Foreground = Theme.Sub, TextWrapping = TextWrapping.Wrap, LineHeight = 17 * Theme.FontScale, Margin = new Thickness(0, 2, 0, 0) };
+        }
+
+        static Border Act(string text, Action a, Brush color = null)
+        {
+            var b = Ui.Hoverable(Ui.Text(text, 12.5, color ?? Theme.Accent), 8);
+            b.Padding = new Thickness(8, 4, 8, 5); b.VerticalAlignment = VerticalAlignment.Center;
+            Ui.Click(b, a);
+            return b;
+        }
+
+        // Only what helps to find a fault: no names of files, sites, chats or windows apart from what the log itself holds.
+        static string Report()
+        {
+            var c = Store.C; var s = new StringBuilder();
+            s.AppendLine("EdgeDock " + Program.Version).AppendLine("导出时间：" + DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
+            using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+                s.AppendLine("Windows：" + (k == null ? "?" : k.GetValue("DisplayVersion") + "，版本号 " + k.GetValue("CurrentBuildNumber") + "." + k.GetValue("UBR")));
+            foreach (var x in WF.Screen.AllScreens) s.AppendLine("显示器：" + x.Bounds.Width + "×" + x.Bounds.Height + "，可用区域 " + x.WorkingArea.Width + "×" + x.WorkingArea.Height + (x.Primary ? "，主屏" : ""));
+            s.AppendLine("触发位置：" + (c.FullEdge ? "整条左边缘" : "架子旁边") + "，唤出 " + c.ShowDelay + " ms，收起 " + c.HideDelay + " ms");
+            s.AppendLine("质感：" + c.Style + "，缩放 " + c.Zoom + "%，宽 " + c.PanelWidth + "，高 " + c.PanelHeight);
+            s.AppendLine("隐藏任务栏：" + (c.HideTaskbar ? "是" : "否") + "，关掉的部分：" + (c.Hidden.Count == 0 ? "无" : string.Join("、", c.Hidden)));
+            s.AppendLine().AppendLine("错误日志：").AppendLine(File.Exists(Util.LogFile) ? File.ReadAllText(Util.LogFile) : "没有记录到错误");
+            return s.ToString();
+        }
+
+        void ExportReport()
+        {
+            Held(() =>
+            {
+                using (var d = new WF.SaveFileDialog { Title = "导出诊断信息", Filter = "文本文件|*.txt", FileName = "EdgeDock 诊断信息 " + DateTime.Now.ToString("yyyy-MM-dd") + ".txt" })
+                {
+                    Native.SetForegroundWindow(hwnd);
+                    if (d.ShowDialog(new DialogOwner { Handle = hwnd }) != WF.DialogResult.OK) return;
+                    try { File.WriteAllText(d.FileName, Report(), new UTF8Encoding(true)); }
+                    catch (Exception e) { Ui.Say("没能保存：" + e.Message); return; }
+                    Ui.Say("已保存。发给别人之前可以先打开看一眼，错误日志里可能带有文件路径。");
+                }
+            });
+        }
+    }
+}

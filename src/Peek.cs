@@ -1,0 +1,199 @@
+using System;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
+using WF = System.Windows.Forms;
+
+namespace EdgeDock
+{
+    // A small live picture of a window, drawn by Windows itself as in the taskbar.
+    // It needs an ordinary window: Windows does not paint such pictures into a see-through one like the panel.
+    public class PeekWindow : Window
+    {
+        [StructLayout(LayoutKind.Sequential)] struct PROPS { public int flags; public Native.RECT to, from; public byte opacity; public int visible, clientOnly; }
+        [DllImport("dwmapi.dll")] static extern int DwmRegisterThumbnail(IntPtr dest, IntPtr src, out IntPtr id);
+        [DllImport("dwmapi.dll")] static extern int DwmUnregisterThumbnail(IntPtr id);
+        [DllImport("dwmapi.dll")] static extern int DwmQueryThumbnailSourceSize(IntPtr id, out Native.SIZE s);
+        [DllImport("dwmapi.dll")] static extern int DwmUpdateThumbnailProperties(IntPtr id, ref PROPS p);
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int size);
+
+        const double MaxW = 380, MaxH = 250, Pad = 10, Head = 30;
+        readonly IntPtr hwnd; IntPtr picture;
+        public IntPtr Source { get; private set; }
+
+        public PeekWindow()
+        {
+            WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; ShowActivated = false; Topmost = true; IsHitTestVisible = false;
+            Width = Height = 10; Title = "EdgeDock";
+            hwnd = new WindowInteropHelper(this).EnsureHandle();
+            Native.SetWindowLong(hwnd, -20, Native.GetWindowLong(hwnd, -20) | 0x08000000 | 0x80);
+            int round = 2; DwmSetWindowAttribute(hwnd, 33, ref round, 4);
+        }
+
+        // left and middle are screen pixels.
+        public void Show(IntPtr h, string title, int left, int middle, System.Drawing.Rectangle area, double scale)
+        {
+            Drop();
+            if (DwmRegisterThumbnail(hwnd, h, out picture) != 0) { picture = IntPtr.Zero; Hide(); return; }
+            Source = h;
+            Native.SIZE s; DwmQueryThumbnailSourceSize(picture, out s);
+            bool usable = s.W > 40 && s.H > 60; // a minimized window may have nothing left but its caption
+            double f = usable ? Math.Min(1 / scale, Math.Min(MaxW / s.W, MaxH / s.H)) : 0;
+            double w = usable ? Math.Max(180, s.W * f) : 240, ph = usable ? s.H * f : 26;
+
+            Background = new SolidColorBrush(Theme.Back);
+            var p = new StackPanel();
+            var t = Ui.Text(title, 12.5, Theme.Text, true); t.FontFamily = Theme.Font; t.Height = Head - 4; t.Margin = new Thickness(Pad + 2, 6, Pad, 0); t.Padding = new Thickness(0, 2, 0, 0);
+            p.Children.Add(t);
+            if (!usable) { var n = Ui.Text("窗口已最小化，暂时没有画面", 12, Theme.Sub); n.FontFamily = Theme.Font; n.Margin = new Thickness(Pad + 2, 2, Pad, 0); p.Children.Add(n); }
+            Content = p;
+            int W = (int)Math.Round((w + 2 * Pad) * scale), H = (int)Math.Round((Head + 4 + ph + Pad) * scale);
+            int x = Math.Min(left, area.Right - W - 4), y = Math.Max(area.Top + 6, Math.Min(middle - H / 2, area.Bottom - H - 6));
+            Native.SetWindowPos(hwnd, new IntPtr(-1), x, y, W, H, 0x10);
+            Screens.Fit(this, hwnd, scale);
+            Width = W / scale; Height = H / scale;
+            Native.SetWindowPos(hwnd, new IntPtr(-1), x, y, W, H, 0x10);
+            if (usable)
+            {
+                int pw = (int)(s.W * f * scale), px = (W - pw) / 2, py = (int)((Head + 4) * scale);
+                var r = new PROPS { flags = 1 | 4 | 8, opacity = 255, visible = 1, to = new Native.RECT { L = px, T = py, R = px + pw, B = py + (int)(ph * scale) } };
+                DwmUpdateThumbnailProperties(picture, ref r);
+            }
+            if (!IsVisible) Show();
+            Native.SetWindowPos(hwnd, new IntPtr(-1), x, y, W, H, 0x10);
+        }
+
+        void Drop() { if (picture != IntPtr.Zero) DwmUnregisterThumbnail(picture); picture = IntPtr.Zero; Source = IntPtr.Zero; }
+        public void Off() { Drop(); if (IsVisible) Hide(); Content = null; }
+    }
+
+    public partial class PanelWindow
+    {
+        PeekWindow peek; DispatcherTimer peekTimer; FrameworkElement peekRow; Row peekFor;
+
+        // Called for every row that stands for a visible window.
+        void Peekable(FrameworkElement b, Row r)
+        {
+            b.MouseEnter += (s, e) =>
+            {
+                peekRow = b; peekFor = r;
+                if (peek != null && peek.Source == r.Peek) return; // the list was redrawn under the mouse
+                if (peekTimer == null) { peekTimer = new DispatcherTimer(); peekTimer.Tick += (x, y) => { peekTimer.Stop(); ShowPeek(); }; }
+                peekTimer.Stop();
+                peekTimer.Interval = TimeSpan.FromMilliseconds(peek != null && peek.IsVisible ? 60 : 380); // quick from one to the next
+                peekTimer.Start();
+            };
+            b.MouseLeave += (s, e) => { if (peekRow != b) return; peekRow = null; LaterEndPeek(); };
+            b.PreviewMouseDown += (s, e) => EndPeek();
+        }
+
+        void ShowPeek()
+        {
+            var b = peekRow;
+            if (b == null || !shown || hold > 0 || slideClock != null || !b.IsVisible || !Native.IsWindow(peekFor.Peek)) return;
+            var side = flyout.Visibility == Visibility.Visible ? flyout : panel;
+            int left = (int)side.PointToScreen(new Point(side.ActualWidth + 10, 0)).X, middle = (int)b.PointToScreen(new Point(0, b.ActualHeight / 2)).Y;
+            if (peek == null) peek = new PeekWindow();
+            peek.Show(peekFor.Peek, peekFor.Title, left, middle, area, scale);
+        }
+
+        // A short grace period: moving to the next row, or a redraw of the list, should not make it flicker.
+        async void LaterEndPeek()
+        {
+            await System.Threading.Tasks.Task.Delay(130);
+            if (peekRow == null) EndPeek();
+        }
+
+        void EndPeek()
+        {
+            peekRow = null;
+            if (peekTimer != null) peekTimer.Stop();
+            if (peek != null) peek.Off();
+        }
+
+        // After the list was drawn anew the old row is gone without the mouse having left it.
+        void CheckPeek()
+        {
+            if (peekRow == null || peekRow.IsDescendantOf(this)) return;
+            peekRow = null; LaterEndPeek();
+        }
+
+        // ---------- shortcut ----------
+
+        [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, int mods, int key);
+        [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
+        public bool HotkeyWorks { get; private set; }
+        public bool AppKeyWorks { get; private set; }
+
+        public void SetHotkey()
+        {
+            UnregisterHotKey(hwnd, 1);
+            UnregisterHotKey(hwnd, 3);
+            AppKeyWorks = Store.C.AppKey != 0 && !Store.C.Hidden.Contains("apps") && RegisterHotKey(hwnd, 3, Store.C.AppMods | 0x4000, Store.C.AppKey);
+            HotkeyWorks = Store.C.HotKey != 0 && RegisterHotKey(hwnd, 1, Store.C.HotMods | 0x4000, Store.C.HotKey);
+        }
+
+        IntPtr Hook(IntPtr h, int m, IntPtr w, IntPtr l, ref bool handled)
+        {
+            if (m == 0x312 && w.ToInt32() == 1) { handled = true; TogglePanel(); }
+            if (m == 0x312 && w.ToInt32() == 3) { handled = true; Launch(); }
+            if (m == 6 && (w.ToInt64() & 0xFFFF) == 0) KeepFocusOut(true); // another window is in front again
+            return IntPtr.Zero;
+        }
+
+        void TogglePanel()
+        {
+            if (shown) { if (hold == 0) HidePanel(); return; }
+            Native.POINT c; Native.GetCursorPos(out c);
+            ShowPanel(WF.Screen.FromPoint(new System.Drawing.Point(c.X, c.Y)));
+            entered = false; // stays a little longer, so that the mouse can get there
+        }
+
+        public static string KeyName(int mods, int key)
+        {
+            if (key == 0) return "未设置";
+            string k = KeyInterop.KeyFromVirtualKey(key).ToString();
+            if (key == 0xC0) k = "~";
+            else if (key >= 0x30 && key <= 0x39) k = ((char)key).ToString();
+            else if (key == 0x20) k = "空格";
+            return ((mods & 2) != 0 ? "Ctrl + " : "") + ((mods & 1) != 0 ? "Alt + " : "") + ((mods & 4) != 0 ? "Shift + " : "") + ((mods & 8) != 0 ? "Win + " : "") + k;
+        }
+
+        void AskHotkey(bool app)
+        {
+            Held(() =>
+            {
+                UnregisterHotKey(hwnd, app ? 3 : 1); // so that the present keys can be pressed here too
+                var text = new TextBlock { Text = app ? KeyName(Store.C.AppMods, Store.C.AppKey) : KeyName(Store.C.HotMods, Store.C.HotKey), FontSize = 22, FontWeight = FontWeights.SemiBold, Foreground = Theme.Text, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 18, 0, 4) };
+                var hint = new TextBlock { Text = "直接按下新的组合键，要带 Ctrl、Alt 或 Win", FontSize = 13, Foreground = Theme.Sub, TextWrapping = TextWrapping.Wrap };
+                int mods = app ? Store.C.AppMods : Store.C.HotMods, key = app ? Store.C.AppKey : Store.C.HotKey;
+                var ok = new Button { Content = "确定", IsDefault = true, Focusable = false };
+                var none = new Button { Content = "不用快捷键", Focusable = false };
+                var p = new StackPanel(); p.Children.Add(hint); p.Children.Add(text);
+                var w = Ui.Dialog(app ? "启动台快捷键" : "呼出快捷键", p, none, ok);
+                w.PreviewKeyDown += (s, e) =>
+                {
+                    e.Handled = true;
+                    var k = e.Key == Key.System ? e.SystemKey : e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
+                    if (k == Key.Escape) { w.DialogResult = false; return; }
+                    if (k == Key.LeftCtrl || k == Key.RightCtrl || k == Key.LeftAlt || k == Key.RightAlt || k == Key.LeftShift || k == Key.RightShift || k == Key.LWin || k == Key.RWin) return;
+                    var m = Keyboard.Modifiers; int v = KeyInterop.VirtualKeyFromKey(k);
+                    int now = ((m & ModifierKeys.Alt) != 0 ? 1 : 0) | ((m & ModifierKeys.Control) != 0 ? 2 : 0) | ((m & ModifierKeys.Shift) != 0 ? 4 : 0) | ((m & ModifierKeys.Windows) != 0 ? 8 : 0);
+                    if ((now & 11) == 0 && !(v >= 0x70 && v <= 0x87)) { hint.Text = "单独一个键会影响打字，请加上 Ctrl、Alt 或 Win"; return; }
+                    if (RegisterHotKey(hwnd, 2, now | 0x4000, v)) { UnregisterHotKey(hwnd, 2); mods = now; key = v; text.Text = KeyName(mods, key); hint.Text = "可以用，点确定保存"; }
+                    else hint.Text = KeyName(now, v) + " 已被别的程序占用，换一个试试";
+                };
+                ok.Click += (s, e) => w.DialogResult = true;
+                none.Click += (s, e) => { key = 0; mods = 0; w.DialogResult = true; };
+                if (w.ShowDialog() == true) { if (app) { Store.C.AppMods = mods; Store.C.AppKey = key; } else { Store.C.HotMods = mods; Store.C.HotKey = key; } Store.Save(); }
+                SetHotkey();
+            });
+            Relayout(); // the icon names its keys
+            if (settingsOpen) ShowSettings();
+        }
+    }
+}
