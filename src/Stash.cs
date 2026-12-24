@@ -290,7 +290,7 @@ namespace EdgeDock
 
         void ShowStash()
         {
-            bool opening = flyout.Visibility != Visibility.Visible;
+            bool opening = !flyShown;
             stashOpen = true; settingsOpen = centerOpen = launchOpen = false; flyItem = null;
             var items = StashStore.Items;
 
@@ -476,7 +476,7 @@ namespace EdgeDock
             if (i.File != null && StashStore.IsPicture(i.File) && Exists(i.File))
             {
                 var img = new Image { Height = 110, HorizontalAlignment = HorizontalAlignment.Left, Stretch = Stretch.Uniform, Margin = new Thickness(0, 6, 0, 0) };
-                Icons.Shell(img, i.File, (int)(300 * scale)); s.Children.Add(img);
+                Icons.Shell(img, i.File, (int)(300 * K)); s.Children.Add(img);
             }
             var time = Ui.Text(StashTime(new DateTime(i.Ticks)), 11, Theme.Sub); time.Margin = new Thickness(0, 5, 0, 0); s.Children.Add(time);
             return s;
@@ -544,12 +544,12 @@ namespace EdgeDock
             {
                 var img = new Image { MaxHeight = 190, MaxWidth = 290, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left, MinHeight = 40 };
                 RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-                Icons.Shell(img, i.File, (int)(300 * scale));
+                Icons.Shell(img, i.File, (int)(300 * K));
                 body.Children.Add(img);
             }
             else
             {
-                var d = new DockPanel(); var img = Ui.Img(30); img.Margin = new Thickness(0, 0, 10, 0); Icons.Shell(img, i.File, 48);
+                var d = new DockPanel(); var img = Ui.Img(30); img.Margin = new Thickness(0, 0, 10, 0); Icons.Shell(img, i.File);
                 d.Children.Add(img); d.Children.Add(Ui.Text(Util.FileTitle(i.File) + (gone ? "（已不在）" : ""), 13, Theme.Text));
                 body.Children.Add(d);
             }

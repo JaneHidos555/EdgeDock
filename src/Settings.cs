@@ -22,7 +22,7 @@ namespace EdgeDock
 
         void ShowSettings()
         {
-            bool opening = flyout.Visibility != Visibility.Visible;
+            bool opening = !flyShown;
             settingsOpen = true; stashOpen = centerOpen = launchOpen = false; flyItem = null;
             var p = new StackPanel { Margin = new Thickness(14, 0, 14, 16) };
             switch (settingsPage)
@@ -81,8 +81,16 @@ namespace EdgeDock
             Ui.Click(keys, () => AskHotkey(true)); Line(g, "启动台快捷键", keys);
             Toggle(g, "悬停时预览窗口", !c.NoPeek, v => { c.NoPeek = !v; Store.Save(); Relayout(); });
             Toggle(g, "固定面板，不自动收起", pinned, v => { pinned = v; ShowSettings(); });
-
             Toggle(g, "滑出时同时打开暂存", c.OpenStash, v => { c.OpenStash = v; Changed(); });
+
+            Heading(p, "过渡动画");
+            g = Group(p);
+            Toggle(g, "动画效果", !c.NoMotion, v => { c.NoMotion = !v; Store.Save(); ShowSettings(); }, SystemParameters.ClientAreaAnimation ? null : "Windows 里关掉了动画，这里也会跟着关掉。");
+            if (!c.NoMotion)
+            {
+                Choice(g, "样式", MotionNames, Look, i => { c.Motion = i; Store.Save(); Rehearse(); });
+                Choice(g, "快慢", PaceNames, c.Pace, i => { c.Pace = i; Store.Save(); Rehearse(); });
+            }
 
             Heading(p, "系统");
             g = Group(p);

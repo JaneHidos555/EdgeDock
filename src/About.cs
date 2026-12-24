@@ -18,6 +18,11 @@ namespace EdgeDock
         // Newest first. Each line is a title and what it means for the user.
         static readonly string[][] Changes =
         {
+            new[] { "v1.6.1",
+                "高分屏更清晰|2K、4K 屏幕开了 125%、150% 等缩放时，图标按屏幕的实际像素来取，内容也对齐到整个像素，不再发糊；调整“整体缩放”后文字也一样清楚。",
+                "过渡动画|面板滑出和收回带淡入淡出；页面展开、关闭、切换，以及分组折叠都有了过渡。在“通用”里可以选滑动、淡入、缩放、回弹、上浮五种样式和快慢，也可以关掉。",
+                "跟随刷新率|页面动画按显示器自己的刷新率走，不用每一帧重画整页，2K、4K 和高刷新率屏幕上也更顺。",
+                "修好边角|面板接近屏幕高度时，下面四个角不再露出深色的缺口，四周也没有黑线了；在缩放不同的两台显示器之间切换时，右边的页面不再被切掉一截。" },
             new[] { "v1.6.0",
                 "一次选多个文件|打开文件夹后，在图标旁边的空白处按住左键拖一个框，或者按住 Ctrl、Shift 点选；选好后可以一起拖出去、复制或存入暂存。",
                 "自动更新|有新版本时在后台下载，面板收起没人用的时候自动换上；也可以在“关于”页手动检查，或者关掉自动更新。",
@@ -68,7 +73,7 @@ namespace EdgeDock
             var c = Store.C;
             var g = Group(p); ((Border)g.Parent).Margin = new Thickness(0, 6, 0, 0);
             var top = new DockPanel { Margin = new Thickness(10, 10, 10, 11) };
-            var logo = Ui.Img(48); Icons.Shell(logo, System.Reflection.Assembly.GetExecutingAssembly().Location, 96);
+            var logo = Ui.Img(48); Icons.Shell(logo, System.Reflection.Assembly.GetExecutingAssembly().Location);
             logo.Margin = new Thickness(0, 0, 13, 0); top.Children.Add(logo);
             var name = new StackPanel { Orientation = Orientation.Horizontal };
             name.Children.Add(Ui.Text("EdgeDock", 16, Theme.Text, true));

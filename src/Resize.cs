@@ -81,7 +81,7 @@ namespace EdgeDock
             panel.Width = PanelW;
             flyout.Margin = new Thickness(Gap + PanelW + Gap, 0, 0, 0);
             panelShadow.Width = PanelW + 48;
-            flyShadow.Margin = new Thickness(flyout.Margin.Left - 24, 0, 0, 0);
+            flyShadow.Margin = new Thickness(flyout.Margin.Left - 24, -24, 0, -24);
             FitTiles();
         }
 
@@ -90,8 +90,9 @@ namespace EdgeDock
         {
             double w = MainW - 24 - 2;
             double t = w - 2 * TilePad - 2;
-            grid.ItemWidth = t / Math.Floor(t / 42) - 0.01;
-            trayRow.ItemWidth = (w - 12) / Math.Floor((w - 12) / 28.5) - 0.01;
+            // In whole pixels, or rounding would push the last one into the next line.
+            grid.ItemWidth = Math.Floor((t * K - 2) / Math.Floor(t / 42)) / K;
+            trayRow.ItemWidth = Math.Floor(((w - 12) * K - 2) / Math.Floor((w - 12) / 28.5)) / K;
         }
 
         // ---------- load meter ----------

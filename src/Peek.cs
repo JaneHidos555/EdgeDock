@@ -95,7 +95,7 @@ namespace EdgeDock
         {
             var b = peekRow;
             if (b == null || !shown || hold > 0 || slideClock != null || !b.IsVisible || !Native.IsWindow(peekFor.Peek)) return;
-            var side = flyout.Visibility == Visibility.Visible ? flyout : panel;
+            var side = flyShown ? flyout : panel;
             int left = (int)side.PointToScreen(new Point(side.ActualWidth + 10, 0)).X, middle = (int)b.PointToScreen(new Point(0, b.ActualHeight / 2)).Y;
             if (peek == null) peek = new PeekWindow();
             peek.Show(peekFor.Peek, peekFor.Title, left, middle, area, scale);

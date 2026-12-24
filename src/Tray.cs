@@ -263,7 +263,7 @@ namespace EdgeDock
             {
                 e.Handled = true;
                 if (!Store.C.Collapsed.Remove(TrayFold)) Store.C.Collapsed.Add(TrayFold);
-                Store.Save(); RefreshTray();
+                Store.Save(); Glide(RefreshTray);
             };
             trayBox = new StackPanel { Margin = new Thickness(0, 8, 0, 0), Visibility = Visibility.Collapsed };
             trayBox.Children.Add(bar); trayBox.Children.Add(trayCard);

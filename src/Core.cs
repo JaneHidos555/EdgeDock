@@ -34,13 +34,13 @@ namespace EdgeDock
         public List<SiteItem> Sites = new List<SiteItem>();
         public List<AppItem> Apps = new List<AppItem>();
         public List<ShelfItem> Shelf = new List<ShelfItem>();
-        public bool FolderListView, FullEdge, OpenStash, HideTaskbar, NoPeek, NoLog, NoUpdate, ShelfNames;
+        public bool FolderListView, FullEdge, OpenStash, HideTaskbar, NoPeek, NoLog, NoUpdate, NoMotion, ShelfNames;
         public int SaverLimit = -1;                          // energy saver limit to return to
         public int AppMods = 1, AppKey = 0x51;               // Alt + Q opens the launcher
         public List<AppUse> Uses = new List<AppUse>();       // what was opened from it
         public int HotMods = 1, HotKey = 0xC0;               // Alt + ~; 1 Alt, 2 Ctrl, 4 Shift, 8 Win
         public int TaskbarState = 2;                         // taskbar setting to return to
-        public int ShowDelay = 0, HideDelay = 350, Rows = 3;
+        public int ShowDelay = 0, HideDelay = 350, Rows = 3, Motion = 0, Pace = 1;
         public Dictionary<string, long> Dismissed = new Dictionary<string, long>(); // notes taken off the list, with the date they had
         public List<Preset> Presets = new List<Preset>();
         public List<OwnGroup> Groups = new List<OwnGroup>();

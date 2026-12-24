@@ -30,10 +30,10 @@ namespace EdgeDock
             }
             if (it.Tint == null && it.Sign == null)
             {
-                if (!it.IsGroup) { var i = Ui.Img(size); Icons.Shell(i, it.Path, 96); return i; }
+                if (!it.IsGroup) { var i = Ui.Img(size); Icons.Shell(i, it.Path); return i; }
                 if (it.Items.Count == 0) return Ui.Glyph("\uE8B7", 22, Theme.Sub);
                 var u = new System.Windows.Controls.Primitives.UniformGrid { Rows = 2, Columns = 2, Width = size, Height = size };
-                foreach (string p in it.Items.Take(4)) { var i = Ui.Img(size * 0.43); Icons.Shell(i, p, 48); u.Children.Add(i); }
+                foreach (string p in it.Items.Take(4)) { var i = Ui.Img(size * 0.43); Icons.Shell(i, p); u.Children.Add(i); }
                 return u;
             }
 
@@ -65,7 +65,7 @@ namespace EdgeDock
         void ShowSkin(ShelfItem it)
         {
             if (!Store.C.Shelf.Contains(it)) { CloseFlyout(); return; }
-            bool opening = flyout.Visibility != Visibility.Visible;
+            bool opening = !flyShown;
             double at = skinFor == it && flyScroll != null ? flyScroll.VerticalOffset : 0;
             flyItem = skinFor = it; settingsOpen = stashOpen = centerOpen = launchOpen = false;
             var p = new StackPanel { Margin = new Thickness(14, 0, 14, 16) };

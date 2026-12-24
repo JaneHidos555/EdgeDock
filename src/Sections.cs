@@ -182,7 +182,7 @@ namespace EdgeDock
         {
             bool folded = Store.C.Collapsed.Contains(sec.Id);
             var head = new StackPanel { Orientation = Orientation.Horizontal };
-            if (sec.Icon != null) { var i = Ui.Img(15); i.Margin = new Thickness(0, 0, 6, 0); Icons.Shell(i, sec.Icon, 32); head.Children.Add(i); }
+            if (sec.Icon != null) { var i = Ui.Img(15); i.Margin = new Thickness(0, 0, 6, 0); Icons.Shell(i, sec.Icon); head.Children.Add(i); }
             head.Children.Add(Ui.Text(sec.Title, 12, sec.Own != null ? Theme.Accent : Theme.Sub, true));
             var chip = new Border { Child = head, Padding = new Thickness(5, 3, 9, 4), HorizontalAlignment = HorizontalAlignment.Left };
             var fold = Ui.Hoverable(Ui.Glyph(folded ? "\uE76C" : "\uE70D", 10, Theme.Sub), 7);
@@ -199,7 +199,7 @@ namespace EdgeDock
             Draggable(bar, new SecDrag { Sec = sec }, () => new DataObject(RowFormat, "1"), DragDropEffects.Move, () =>
             {
                 if (!Store.C.Collapsed.Remove(sec.Id)) Store.C.Collapsed.Add(sec.Id);
-                Store.Save(); Redraw();
+                Store.Save(); Glide(Redraw);
             });
             bar.ContextMenu = SectionMenu(sec);
             sections.Children.Add(bar);
@@ -219,7 +219,7 @@ namespace EdgeDock
             {
                 var b = Ui.Hoverable(Ui.Text(all ? "收起" : "还有 " + (sec.Rows.Count - limit) + " 个", 12, Theme.Sub), 8);
                 b.Padding = new Thickness(33, 5, 9, 6);
-                Ui.Click(b, () => { if (!expanded.Remove(sec.Id)) expanded.Add(sec.Id); Redraw(); });
+                Ui.Click(b, () => { if (!expanded.Remove(sec.Id)) expanded.Add(sec.Id); Glide(Redraw); });
                 sections.Children.Add(Slab(b, new Place { Sec = sec, Index = int.MaxValue }, false, true));
             }
         }
@@ -236,7 +236,7 @@ namespace EdgeDock
         {
             var r = sec.Rows[index]; var d = new DockPanel();
             FrameworkElement ic;
-            if (r.Icon != null) { var i = Ui.Img(16); Icons.Shell(i, r.Icon, 32); ic = i; } else ic = Ui.Glyph(r.Glyph, 13, Theme.Sub);
+            if (r.Icon != null) { var i = Ui.Img(16); Icons.Shell(i, r.Icon); ic = i; } else ic = Ui.Glyph(r.Glyph, 13, Theme.Sub);
             ic.Width = 16; ic.Margin = new Thickness(0, 0, 9, 0); d.Children.Add(ic);
             Border x = null; TextBlock t = null; string tip; Action close = Closer(sec, r, out tip);
             if (close != null)

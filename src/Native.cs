@@ -161,9 +161,12 @@ namespace EdgeDock
             t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Start();
         }
 
-        public static void Shell(Image img, string path, int px)
+        public static double Scale = 1; // screen pixels per unit
+        // Asked for in exactly the pixels it takes on the screen, so that nothing has to be stretched. The small ones are kept, see Trim.
+        public static void Shell(Image img, string path) { Shell(img, path, Math.Max(8, (int)Math.Round(img.Width * Scale)), img.Width <= 48 ? "s" : ""); }
+        public static void Shell(Image img, string path, int px, string kind = "")
         {
-            string key = px + "|" + path;
+            string key = kind + px + "|" + path;
             try { if (File.Exists(path)) key += "|" + File.GetLastWriteTimeUtc(path).Ticks; } catch { }
             ImageSource s;
             if (cache.TryGetValue(key, out s)) { img.Source = s; return; }
@@ -179,7 +182,7 @@ namespace EdgeDock
         public static void Trim()
         {
             ImageSource s;
-            foreach (string k in cache.Keys) if (!k.StartsWith("site|") && !k.StartsWith("32|") && !k.StartsWith("64|") && !k.StartsWith("96|")) cache.TryRemove(k, out s);
+            foreach (string k in cache.Keys) if (!k.StartsWith("s")) cache.TryRemove(k, out s);
         }
 
         // Nothing but black, whatever the opacity says.

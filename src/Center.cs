@@ -99,7 +99,7 @@ namespace EdgeDock
 
         void ShowCenter()
         {
-            bool opening = flyout.Visibility != Visibility.Visible;
+            bool opening = !flyShown;
             centerOpen = true; settingsOpen = stashOpen = launchOpen = false; flyItem = null;
             var s = sys;
             var p = new StackPanel { Margin = new Thickness(14, 0, 14, 14) };

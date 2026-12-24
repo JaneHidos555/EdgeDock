@@ -266,7 +266,7 @@ namespace EdgeDock
 
         async void ShowLauncher()
         {
-            bool opening = flyout.Visibility != Visibility.Visible;
+            bool opening = !flyShown;
             if (!launchOpen) query = "";
             launchOpen = true; settingsOpen = stashOpen = centerOpen = false; flyItem = skinFor = null;
 
@@ -347,7 +347,7 @@ namespace EdgeDock
                 if (!launchBody.IsAncestorOf(x.Item1)) continue;
                 double y = x.Item1.TranslatePoint(new Point(), launchBody).Y - top;
                 if (y < -250 || y > launchScroll.ViewportHeight + 250) continue;
-                Icons.Shell(x.Item2, x.Item3, 80); unseen.Remove(x);
+                Icons.Shell(x.Item2, x.Item3); unseen.Remove(x);
             }
         }
         static Border Plate(UIElement e) { return new Border { Background = Theme.Card, BorderBrush = Theme.Stroke, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Child = e }; }
@@ -356,7 +356,7 @@ namespace EdgeDock
 
         Border AppView(AppEntry a, bool row)
         {
-            var img = Ui.Img(row ? 28 : 40); if (row) Icons.Shell(img, a.Open, 80);
+            var img = Ui.Img(row ? 28 : 40); if (row) Icons.Shell(img, a.Open);
             var name = Ui.Text(a.Name, row ? 13.5 : 11.5, Theme.Text); Border b;
             if (row)
             {

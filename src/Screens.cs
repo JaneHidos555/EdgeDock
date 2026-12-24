@@ -30,9 +30,11 @@ namespace EdgeDock
         // Windows tells a window about new scaling when it moves over. A hidden one may miss that, so make sure.
         public static void Fit(Window w, IntPtr hwnd, double scale)
         {
-            if (Math.Abs(VisualTreeHelper.GetDpi(w).DpiScaleX - scale) < 0.01) return;
+            double old = VisualTreeHelper.GetDpi(w).DpiScaleX;
+            if (Math.Abs(old - scale) < 0.01) return;
             int dpi = (int)Math.Round(scale * 96);
             Native.RECT r; Native.GetWindowRect(hwnd, out r);
+            r.R = r.L + (int)Math.Ceiling((r.R - r.L) * scale / old); r.B = r.T + (int)Math.Ceiling((r.B - r.T) * scale / old); // it takes the size from here; the old one would cut the page off
             SendMessage(hwnd, 0x02E0, new IntPtr(dpi | dpi << 16), ref r);
         }
     }
