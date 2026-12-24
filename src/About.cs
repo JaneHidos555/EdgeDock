@@ -18,6 +18,9 @@ namespace EdgeDock
         // Newest first. Each line is a title and what it means for the user.
         static readonly string[][] Changes =
         {
+            new[] { "v1.6.3",
+                "图标更清楚|修好 v1.6.1 起小图标发糊、细线条糊成一团的问题。",
+                "一起滑出|面板和右边上次打开的页面（比如暂存）现在一起滑出来，不再分两次弹出。" },
             new[] { "v1.6.2",
                 "检查更新一步到位|点“检查更新”，有新版本就直接下载、安装并重启，不用再点第二次。",
                 "更新更稳|旧的程序文件被占用时，也能换上新版本。" },

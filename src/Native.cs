@@ -162,8 +162,8 @@ namespace EdgeDock
         }
 
         public static double Scale = 1; // screen pixels per unit
-        // Asked for in exactly the pixels it takes on the screen, so that nothing has to be stretched. The small ones are kept, see Trim.
-        public static void Shell(Image img, string path) { Shell(img, path, Math.Max(8, (int)Math.Round(img.Width * Scale)), img.Width <= 48 ? "s" : ""); }
+        // Made in exactly the pixels it takes on the screen, so that nothing has to be stretched. The small ones are kept, see Trim.
+        public static void Shell(Image img, string path) { Shell(img, path, Math.Max(8, (int)Math.Round(img.Width * Scale)), img.Width <= 48 ? "s" : "m"); }
         public static void Shell(Image img, string path, int px, string kind = "")
         {
             string key = kind + px + "|" + path;
@@ -173,9 +173,62 @@ namespace EdgeDock
             queue.Add(() =>
             {
                 ImageSource r;
-                if (!cache.TryGetValue(key, out r)) { r = Extract(path, px); if (r != null) cache[key] = r; }
+                if (!cache.TryGetValue(key, out r)) { r = kind == "" ? Extract(path, px) : Fine(path, px); if (r != null) cache[key] = r; }
                 if (r != null) img.Dispatcher.BeginInvoke(new Action(() => img.Source = r));
             });
+        }
+
+        // How much of the picture's side is really filled.
+        static double Span(BitmapSource s)
+        {
+            int w = s.PixelWidth, h = s.PixelHeight, l = w, r = -1, t = h, u = -1;
+            var a = new byte[w * h * 4]; s.CopyPixels(a, w * 4, 0);
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) if (a[(y * w + x) * 4 + 3] > 40) { l = Math.Min(l, x); r = Math.Max(r, x); t = Math.Min(t, y); u = y; }
+            return r < 0 ? 1 : Math.Max((r - l + 1.0) / w, (u - t + 1.0) / h);
+        }
+        // Windows itself makes odd sizes such as 28 pixels badly: thin lines run together. So a large one is fetched and every
+        // pixel becomes the average of what lies under it.
+        static ImageSource Fine(string path, int px)
+        {
+            int big = px <= 32 ? 64 : px <= 64 ? 128 : 256;
+            var s = Extract(path, Math.Max(big, px)) as BitmapSource;
+            if (s == null || px >= big) return s;
+            var own = Extract(path, px) as BitmapSource; // a program with only a small picture gets it lost in a large empty one
+            if (own != null && Span(s) < Span(own) * 0.88) return own;
+            int w = s.PixelWidth, h = s.PixelHeight, W = Math.Max(1, (int)Math.Round((double)w * px / big)), H = Math.Max(1, (int)Math.Round((double)h * px / big));
+            if (W >= w || H >= h) return s;
+            var a = new byte[w * h * 4]; s.CopyPixels(a, w * 4, 0);
+            var b = new byte[W * H * 4]; double fx = (double)w / W, fy = (double)h / H; var sum = new double[4];
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                {
+                    double l = x * fx, r = l + fx, t = y * fy, u = t + fy; Array.Clear(sum, 0, 4);
+                    for (int j = (int)t; j < h && j < u - 1e-9; j++)
+                    {
+                        double part = Math.Min(u, j + 1) - Math.Max(t, j);
+                        for (int i = (int)l; i < w && i < r - 1e-9; i++)
+                        {
+                            double much = part * (Math.Min(r, i + 1) - Math.Max(l, i)); int o = (j * w + i) * 4;
+                            for (int c = 0; c < 4; c++) sum[c] += a[o + c] * much;
+                        }
+                    }
+                    for (int c = 0; c < 4; c++) b[(y * W + x) * 4 + c] = (byte)Math.Min(255, Math.Round(sum[c] / (fx * fy)));
+                }
+            // Averaging softens, so the edges are brought back a little.
+            var e = (byte[])b.Clone();
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                {
+                    int o = (y * W + x) * 4, top = 255;
+                    for (int c = 3; c >= 0; c--)
+                    {
+                        int near = b[(y > 0 ? o - W * 4 : o) + c] + b[(y < H - 1 ? o + W * 4 : o) + c] + b[(x > 0 ? o - 4 : o) + c] + b[(x < W - 1 ? o + 4 : o) + c];
+                        e[o + c] = (byte)Math.Max(0, Math.Min(top, Math.Round(b[o + c] + 0.6 * (b[o + c] - near / 4.0))));
+                        if (c == 3 && s.Format == PixelFormats.Pbgra32) top = e[o + 3]; // a colour never exceeds its opacity
+                    }
+                }
+            var d = BitmapSource.Create(W, H, 96, 96, s.Format, null, e, W * 4); d.Freeze();
+            return d;
         }
 
         // Forget the large thumbnails; the small icons stay so the panel opens complete.

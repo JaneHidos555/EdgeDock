@@ -176,6 +176,7 @@ namespace EdgeDock
             scanner.Active = true; scanner.Wake();
             poll.Start(); mediaTimer.Start();
             RebuildRail(); Tick(); RefreshTray(); ReadLoad();
+            coming = true; Unkeep(); // comes out together with the panel
             Show();
             Screens.Fit(this, hwnd, scale);
             MoveTo(offset);
@@ -200,7 +201,7 @@ namespace EdgeDock
         }
 
         // What was open beside the panel, and how far down, comes back with it.
-        object kept; string keptDir; double keptAt; bool settled; ScrollViewer flyScroll;
+        object kept; string keptDir; double keptAt; bool settled, coming; ScrollViewer flyScroll;
         void Keep()
         {
             if (!settled) return; // closed again before it was back
@@ -211,8 +212,6 @@ namespace EdgeDock
         }
         void Unkeep()
         {
-            settled = true;
-            if (launchOpen) FillApps(); // was waiting for the panel to stand still
             if (flyShown) return;
             var it = kept as ShelfItem;
             if (it != null) { flyItem = it; flyDir = keptDir; ShowFlyout(it, keptAt); }
@@ -223,7 +222,7 @@ namespace EdgeDock
         void HidePanel()
         {
             Keep();
-            shown = false; hiddenAt = DateTime.UtcNow; scanner.Active = false; EndPeek(); Spring(null, null);
+            coming = false; shown = false; hiddenAt = DateTime.UtcNow; scanner.Active = false; EndPeek(); Spring(null, null);
             poll.Stop(); mediaTimer.Stop();
             CloseFlyout();
             Slide(Away, () => { if (!shown) { Gone(); Hide(); Rest(); } });
@@ -265,7 +264,7 @@ namespace EdgeDock
             Pose(open, t);
             if (t < 1) return;
             CompositionTarget.Rendering -= SlideStep; slideClock = null;
-            if (open) { Apply(snap); RefreshMedia(); Unkeep(); } // held back so that nothing is redrawn while moving
+            if (open) { coming = false; settled = true; Apply(snap); RefreshMedia(); if (launchOpen) FillApps(); } // held back so that nothing is redrawn while moving
             if (slideDone != null) slideDone();
         }
 

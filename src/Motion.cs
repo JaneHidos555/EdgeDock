@@ -156,7 +156,7 @@ namespace EdgeDock
         void Turn(bool opening, Panel box)
         {
             string was = flyKind; flyKind = FlyKind();
-            if (!Moves || !shown) return;
+            if (!Moves || !shown || coming) return; // while the panel slides out, the page is simply part of it
             if (opening) { Enter(new UIElement[] { flyShadow, flyout }, -36, 0, 240, false); return; }
             if (was == flyKind || was == null || flyKind == null) return;
             string[] a = was.Split('|'), b = flyKind.Split('|');
