@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -34,6 +34,9 @@ namespace EdgeDock
         public List<SiteItem> Sites = new List<SiteItem>();
         public List<AppItem> Apps = new List<AppItem>();
         public List<ShelfItem> Shelf = new List<ShelfItem>();
+        public List<string> SignOrder = new List<string>(); // signs of the stash as the user put them, the first row first
+        public List<string> FolderTabs = new List<string>(); public int FolderTab; // open folders, and the one in front
+        public int FolderSort; // 0 time, 1 name, 2 size, 3 kind
         public bool FolderListView, FullEdge, OpenStash, HideTaskbar, NoPeek, NoLog, NoUpdate, NoMotion, ShelfNames;
         public bool QuickClose;                              // goes away with the click, not only when the mouse leaves
         public Dictionary<string, int> AppKinds = new Dictionary<string, int>(); // programs the user has put elsewhere in the launcher

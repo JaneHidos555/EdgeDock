@@ -68,6 +68,7 @@ namespace EdgeDock
             UseLayoutRounding = true; SnapsToDevicePixels = true; // with 125 or 150 % most things would start in the middle of a pixel and blur
             Title = "Portside";
             Theme.Refresh();
+            PreviewDragOver += (z, e) => WheelWhileDragging();
             Build();
             var wih = new WindowInteropHelper(this); hwnd = wih.EnsureHandle();
             Native.SetWindowLong(hwnd, -20, Native.GetWindowLong(hwnd, -20) | 0x08000000 | 0x80); // never steals focus, not in Alt+Tab
@@ -78,7 +79,7 @@ namespace EdgeDock
             scanner.Updated += s => Dispatcher.BeginInvoke(new Action(() => Apply(s)));
             scanner.Start();
             poll = new DispatcherTimer(TimeSpan.FromMilliseconds(40), DispatcherPriority.Normal, (s, e) => Poll(), Dispatcher);
-            mediaTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (s, e) => { if (moving) return; RefreshMedia(); Tick(); RefreshTray(); ReadLoad(); }, Dispatcher);
+            mediaTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (s, e) => { if (moving || blending) return; RefreshMedia(); Tick(); RefreshTray(); ReadLoad(); }, Dispatcher);
             Dispatcher.BeginInvoke(new Action(async () => { await System.Threading.Tasks.Task.Delay(900); try { Warm(); } catch (Exception e) { Util.Log(e); } }), DispatcherPriority.ApplicationIdle);
             poll.Stop(); mediaTimer.Stop(); // both run only while the panel is open
             new System.Threading.Thread(WatchEdge) { IsBackground = true, Priority = System.Threading.ThreadPriority.AboveNormal }.Start();
@@ -202,13 +203,13 @@ namespace EdgeDock
         }
 
         // What was open beside the panel, and how far down, comes back with it.
-        object kept; string keptDir; double keptAt; bool settled, coming; ScrollViewer flyScroll;
+        bool keptEnd; object kept; string keptDir; double keptAt; bool settled, coming; ScrollViewer flyScroll;
         void Keep()
         {
             if (!settled) return; // closed again before it was back
             settled = false;
             kept = skinFor != null ? null : flyItem ?? (stashOpen ? (object)"stash" : null);
-            keptDir = flyDir;
+            keptDir = flyDir; keptEnd = stashOpen && stashScroll != null && stashScroll.VerticalOffset >= stashScroll.ScrollableHeight - 1; // then it follows what is new
             keptAt = stashOpen && stashScroll != null ? stashScroll.VerticalOffset : flyItem != null && flyScroll != null ? flyScroll.VerticalOffset : 0;
         }
         void Unkeep()
@@ -216,7 +217,7 @@ namespace EdgeDock
             if (flyShown) return;
             var it = kept as ShelfItem;
             if (it != null) { flyItem = it; flyDir = keptDir; ShowFlyout(it, keptAt); }
-            else if (kept != null) { stayAt = keptAt; ShowStash(); }
+            else if (kept != null) { if (!keptEnd) stayAt = keptAt; ShowStash(); }
             else if (Store.C.OpenStash) ShowStash();
         }
 
@@ -237,7 +238,7 @@ namespace EdgeDock
             if (shown || hiddenAt != closed) return;
             backdrop = null; flyout.Child = null;
             if (Theme.Glass) panel.Background = flyout.Background = Theme.Panel;
-            Icons.Trim(); canvases.Clear(); Flight.Forget(); Glass.Forget();
+            Icons.Trim(StashStore.IsLoaded ? LastPictures().ToArray() : null); canvases.Clear(); Flight.Forget(); Glass.Forget();
             await System.Threading.Tasks.Task.Run(() =>
             {
                 GiveBack();
@@ -534,11 +535,14 @@ namespace EdgeDock
         {
             var img = Ui.Img(28);
             Icons.Shell(img, icon);
-            var tile = AddTile(img, name, run != null, () =>
+            FrameworkElement tile = null;
+            tile = AddTile(img, name, run != null, () =>
             {
                 if (run != null)
                 {
-                    // A click on the app already in front moves on to its next window.
+                    foreach (var h in run.Windows.Take(1)) Shrink.To(h, img);
+                    // A click on the app already in front moves on to its next window, or puts away the only one.
+                    if (run.Windows.Count == 1 && PutAway(run.Windows[0], "w" + run.Windows[0], true)) { Leave(); return; }
                     int i = run.Windows.IndexOf(Native.GetForegroundWindow());
                     Native.Activate(i == 0 && run.Windows.Count > 1 ? run.Windows[run.Windows.Count - 1] : run.Windows[0]);
                 }
@@ -586,6 +590,7 @@ namespace EdgeDock
                 if (!it.IsGroup && !Exists(it.Path)) b.Opacity = 0.4;
                 Ui.Tip(b, it.Title, PlacementMode.Right);
                 b.ContextMenu = ShelfMenu(it);
+                b.MouseDown += (s, e) => { if (e.ChangedButton == MouseButton.Middle && (it.IsGroup || Directory.Exists(it.Path))) { e.Handled = true; NewTab(new FolderTab { Item = it }, true); } };
                 Draggable(b, it, () => it.IsGroup ? it.Items.ToArray() : new[] { it.Path }, () => OpenShelf(it));
                 b.AllowDrop = true;
                 b.DragOver += (s, e) =>
@@ -610,7 +615,7 @@ namespace EdgeDock
         {
             // From a folder somewhere else back to its own first.
             if (flyItem == it && skinFor == null && !it.IsGroup && flyDir != null && !Around(it.Path, flyDir)) { Go(null); return; }
-            if (it.IsGroup || Directory.Exists(it.Path)) { if (flyItem == it) CloseFlyout(); else { flyDir = null; flyWere.Clear(); flyMax = 120; ShowFlyout(it); } }
+            if (it.IsGroup || Directory.Exists(it.Path)) { int open = flyItem == it ? -1 : TabOf(it); if (flyItem == it) CloseFlyout(); else if (open >= 0) { if (open == tab) OpenTab(open); else ShowTab(open); } else { flyDir = null; flyWere.Clear(); flyMax = 120; ShowFlyout(it); } }
             else OpenPath(it.Path);
         }
         void OpenPath(string p)
@@ -726,16 +731,15 @@ namespace EdgeDock
             if (!opening && flyItem == it && skinFor == null && flyScroll != null) at = flyScroll.VerticalOffset; // redrawn in place
             if (!it.IsGroup && !Directory.Exists(it.Path) || !Store.C.Shelf.Contains(it)) { CloseFlyout(); return; }
             if (flyItem != it || flyDir != null && !Directory.Exists(flyDir)) flyDir = null;
-            flyItem = it; skinFor = null; settingsOpen = stashOpen = centerOpen = launchOpen = false;
+            flyItem = it; skinFor = null; settingsOpen = stashOpen = centerOpen = launchOpen = false; SyncTab();
             bool group = it.IsGroup && flyDir == null; string dir = flyDir ?? it.Path;
             var paths = new List<string>(); string error = null; int more = 0;
             if (group) paths.AddRange(it.Items);
             else
                 try
                 {
-                    var found = new DirectoryInfo(dir).EnumerateFileSystemInfos()
-                        .Where(f => (f.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0)
-                        .OrderByDescending(f => f.LastWriteTime).Select(f => f.FullName).ToList();
+                    var found = Sorted(new DirectoryInfo(dir).EnumerateFileSystemInfos()
+                        .Where(f => (f.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0)).Select(f => f.FullName).ToList();
                     paths.AddRange(found.Take(flyMax)); more = found.Count - paths.Count;
                 }
                 catch (Exception e) { error = "读不到这个文件夹：" + e.Message; }
@@ -752,6 +756,7 @@ namespace EdgeDock
             (list ? bl : bg).Background = Theme.Active;
             tools.Children.Add(bg); tools.Children.Add(bl);
             tools.Children.Add(Ui.Button("\uE77F", group ? "把复制的文件加进来" : "粘贴到这里", PasteFiles));
+            if (!group) { Border plus = null; plus = Ui.Button("\uE710", "新建、排序、撤销", () => Pop(PageMenu(), plus)); tools.Children.Add(plus); }
             if (!group) tools.Children.Add(Ui.Button("\uE838", "在资源管理器中打开", () => OpenPath(dir)));
             var pin = Ui.Button(pinned ? "\uE77A" : "\uE718", pinned ? "取消固定" : "固定，不自动收起", () => { pinned = !pinned; ShowFlyout(it); });
             if (pinned) pin.Background = Theme.Active;
@@ -771,6 +776,7 @@ namespace EdgeDock
             head.Children.Add(title);
 
             Panel body = list ? (Panel)new StackPanel { Margin = new Thickness(10, 0, 10, 10) } : new WrapPanel { Margin = new Thickness(9, 0, 0, 10) };
+            var bare = new List<Border>();
             Action<string> add = p =>
             {
                 var img = Ui.Img(list ? 24 : 60); Icons.Shell(img, p);
@@ -791,29 +797,57 @@ namespace EdgeDock
                 }
                 name.HorizontalAlignment = list ? HorizontalAlignment.Left : HorizontalAlignment.Center; // beside the name is an empty spot, see Picking
                 b.Tag = p; PaintPick(b);
-                b.CacheMode = new BitmapCache { RenderAtScale = K, SnapsToDevicePixels = true }; // scaled pictures are slow to draw again at every step
+                bare.Add(b);
                 if (!Exists(p)) b.Opacity = 0.4;
                 Ui.Tip(b, Util.FileTitle(p), PlacementMode.Bottom);
                 Draggable(b, p, () => picked.Contains(p) ? Picked : new[] { p }, () => { ClearPicks(); OpenHere(p); });
                 b.PreviewMouseRightButtonUp += (s, e) => { if (picked.Count > 1 && picked.Contains(p)) { e.Handled = true; Pop(PickMenu(), null); } else ClearPicks(); };
-                var menu = Menu();
-                menu.Items.Add(Ui.Item("打开", () => OpenHere(p)));
-                if (Directory.Exists(p)) menu.Items.Add(Ui.Item("在资源管理器中打开", () => OpenPath(p)));
-                menu.Items.Add(Ui.Item("复制", () => CopyFiles(new[] { p }, false)));
-                if (!group) menu.Items.Add(Ui.Item("剪切", () => CopyFiles(new[] { p }, true)));
-                menu.Items.Add(Ui.Item("打开所在位置", () => Reveal(p)));
-                if (group) menu.Items.Add(Ui.Item("从分组移除", () => { it.Items.Remove(p); SaveShelf(); }));
-                else menu.Items.Add(Ui.Item("放到文件架", () => { AddFiles(new[] { p }, int.MaxValue); SaveShelf(); }));
-                b.ContextMenu = menu; if (Directory.Exists(p)) TakesFiles(b, p, group);
+                bool folder = Directory.Exists(p);
+                if (folder) b.MouseDown += (s, e) => { if (e.ChangedButton == MouseButton.Middle) { e.Handled = true; OpenBeside(p, false); } };
+                var menu = Menu(); // filled when it is asked for: a page full of them takes longer than the page itself
+                Action fill = () =>
+                {
+                    if (menu.Items.Count > 0) return;
+                    menu.Items.Add(Ui.Item("打开", () => OpenHere(p)));
+                    if (folder)
+                    {
+                        menu.Items.Add(Ui.Item("在新标签页中打开", () => OpenBeside(p, true)));
+                        menu.Items.Add(Ui.Item("在资源管理器中打开", () => OpenPath(p)));
+                    }
+                    menu.Items.Add(Ui.Item("复制", () => CopyFiles(new[] { p }, false)));
+                    if (!group)
+                    {
+                        menu.Items.Add(Ui.Item("剪切", () => CopyFiles(new[] { p }, true)));
+                        menu.Items.Add(Ui.Item("重命名…", () => RenameFile(p)));
+                        menu.Items.Add(Ui.Item("删除（进回收站）", () => DeleteFiles(new[] { p })));
+                    }
+                    if (!group)
+                    {
+                        if (Zip.Is(p)) menu.Items.Add(Ui.Item("解压到这里", () => UnpackFiles(new[] { p })));
+                        else menu.Items.Add(Ui.Item("压缩成 ZIP", () => PackFiles(new[] { p })));
+                    }
+                    menu.Items.Add(Ui.Item("复制路径", () => CopyPath(new[] { p })));
+                    if (File.Exists(p)) menu.Items.Add(Ui.Item("打开方式…", () => Verb(p, "openas")));
+                    menu.Items.Add(Ui.Item("属性", () => Verb(p, "properties")));
+                    if (group) menu.Items.Add(Ui.Item("打开所在位置", () => Reveal(p)));
+                    if (group) menu.Items.Add(Ui.Item("从分组移除", () => { it.Items.Remove(p); SaveShelf(); }));
+                    else menu.Items.Add(Ui.Item("放到文件架", () => { AddFiles(new[] { p }, int.MaxValue); SaveShelf(); }));
+                };
+                menu.Tag = fill; b.ContextMenuOpening += (s, e) => fill();
+                b.ContextMenu = menu; if (folder) TakesFiles(b, p, group);
                 body.Children.Add(b);
             };
+            // Scaled pictures are slow to draw again at every step of scrolling, so each is kept. Making them takes a while too: not while the page is on its way in.
+            Action keep = () => { foreach (var b in bare) b.CacheMode = new BitmapCache { RenderAtScale = K, SnapsToDevicePixels = true }; bare.Clear(); };
             // What fits on the screen at once, the rest in small portions so that nothing stalls.
             int next = Math.Max(24, at <= 0 ? 0 : list ? (int)((at + 1000) / 30) : ((int)((at + 1000) / 120) + 1) * 3);
             foreach (string p in paths.Take(next)) add(p); Action rest = null;
             rest = () =>
             {
+                if (blending) { Later(rest); return; }
                 if (flyItem != it || !flyout.IsAncestorOf(body)) return;
                 foreach (string p in paths.Skip(next).Take(12)) add(p);
+                keep();
                 next += 12;
                 if (next < paths.Count) Dispatcher.BeginInvoke(rest, DispatcherPriority.Background);
             };
@@ -822,6 +856,7 @@ namespace EdgeDock
             var box = new DockPanel();
             DockPanel.SetDock(head, Dock.Top); box.Children.Add(head);
             var address = AddressBar(place, group ? null : dir); DockPanel.SetDock(address, Dock.Top); box.Children.Add(address);
+            var strip = TabStrip(); DockPanel.SetDock(strip, Dock.Top); box.Children.Add(strip);
             pickBody = body;
             var chosen = PickBar(); DockPanel.SetDock(chosen, Dock.Bottom); box.Children.Add(chosen);
             if (note != null)
@@ -831,29 +866,30 @@ namespace EdgeDock
                 DockPanel.SetDock(n, Dock.Bottom); box.Children.Add(n);
             }
             var sv = flyScroll = Scroll(body, true);
-            if (at > 0) sv.Loaded += (s, e) => sv.ScrollToVerticalOffset(at);
+            bool placed = at <= 0; sv.ScrollChanged += (s, e) => { if (placed || sv.ViewportHeight <= 0) return; placed = true; sv.ScrollToVerticalOffset(at); }; // before the picture that slides in is taken
             box.Children.Add(AddressPage(Picking(sv, body))); ShowPicks(); if (addrText.Length > 0) Suggest(group ? null : dir); WatchFolder(group || error != null ? null : dir);
-            OpenFlyout(box, opening);
+            OpenFlyout(box, opening); Later(keep);
         }
 
         void OpenFlyout(UIElement box, bool opening)
         {
             // A transparent fill makes the whole flyout accept drops.
-            Remember(); Hold(); if (flyItem == null || skinFor != null) WatchFolder(null);
+            Remember(); HoldOld(); if (flyItem == null || skinFor != null) WatchFolder(null);
             var frame = new Border { Background = Brushes.Transparent, Child = box };
+            // The glass is made in the pixels of the screen already. Stretching it smoothly at every step would take longer than everything else together.
+            RenderOptions.SetBitmapScalingMode(flyout, BitmapScalingMode.NearestNeighbor); RenderOptions.SetBitmapScalingMode(frame, BitmapScalingMode.Linear);
             // Making the window wider draws it on the spot, so what is about to fly in has to be veiled before that.
             var hide = !Moves || !shown || coming || still ? null : opening ? (UIElement)flyHost : former != null ? frame : null;
             if (hide != null) hide.Opacity = 0.01;
             flyout.Child = frame;
             flyout.Visibility = Visibility.Visible; flyShown = true;
             bool other = flyout.Width != FlyW;
-            if (other && former != null && former.Cover != null) former.Cover.Begin(true);
             if (other) { flyout.Width = FlyW; flyShadow.Width = FlyW + 48; Width = (RailW + MainW + FlyW + 60) * Zoom; }
             if (opening || other || flyout.Background == Theme.Panel) Glaze(flyout, 2 * Gap + RailW + MainW, FlyW);
             RebuildRail();
             Turn(opening, box as Panel);
             if (hide != null && (flying == null || flying.All(e => VisualTreeHelper.GetParent(e) != hide))) hide.ClearValue(OpacityProperty);
-            Held();
+            if (blending && flying == null) EndBlend(); // nothing came of it
         }
 
         void Reveal(string p) { Util.Start("explorer.exe", "/select,\"" + p + "\""); Leave(); }
@@ -879,6 +915,8 @@ namespace EdgeDock
         ContextMenu Menu()
         {
             var m = new ContextMenu { FontFamily = Theme.Font };
+            // Faded in by Windows it stays half transparent for as long as the panel is busy, with everything below showing through.
+            if (Application.Current != null) Application.Current.Resources[SystemParameters.MenuPopupAnimationKey] = Application.Current.Resources[SystemParameters.ToolTipPopupAnimationKey] = PopupAnimation.None;
             m.Opened += (s, e) => { if (!menus.Contains(m)) menus.Add(m); };
             return m;
         }
@@ -891,6 +929,7 @@ namespace EdgeDock
         ContextMenu ShelfMenu(ShelfItem it)
         {
             var m = Menu();
+            if (it.IsGroup || Directory.Exists(it.Path)) m.Items.Add(Ui.Item("在新标签页中打开", () => NewTab(new FolderTab { Item = it }, true)));
             if (it.IsGroup)
             {
                 m.Items.Add(Ui.Item("添加文件…", () => PickFiles(f => { it.Items.AddRange(f.Where(p => !it.Items.Contains(p))); SaveShelf(); })));

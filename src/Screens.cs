@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -80,6 +80,7 @@ namespace EdgeDock
             double k = pixels();
             last = Math.Round(at * k) / k; // whole pixels keep the text sharp
             v.ScrollToVerticalOffset(last);
+            v.UpdateLayout(); // only then it counts; otherwise a second step before the next layout takes it for somebody else's doing
         }
         void Stop() { if (!running) return; running = false; CompositionTarget.Rendering -= Step; }
     }

@@ -27,12 +27,13 @@ namespace EdgeDock
         // Reads both pages as soon as the control center opens, so that they are there at once.
         async void ReadAhead()
         {
+            int turn = radioTurn;
             try
             {
                 var s = await Task.Run(() => Sound.Read()); if (centerPage == "") sound = s;
 #if !WIN7
-                int radio = await SystemState.ReadBluetooth(); var b = radio == 1 ? await Blue.Read() : new List<Paired>();
-                if (centerPage == "") { paired = b; sys.Bluetooth = radio; }
+                int radio = await SystemState.ReadBluetooth(); var b = radio == 1 ? await Blue.Read() : null;
+                if (centerPage == "" && turn == radioTurn) { paired = b ?? paired; sys.Bluetooth = radio; }
 #endif
             }
             catch (Exception e) { Util.Log(e); }
@@ -41,8 +42,8 @@ namespace EdgeDock
 
         async void ReadPage()
         {
-            if (pageBusy) return;
-            pageBusy = true; string page = centerPage;
+            if (pageBusy || radioBusy) return;
+            pageBusy = true; int turn = radioTurn; string page = centerPage;
             try
             {
                 string was = null, now = null;
@@ -56,13 +57,10 @@ namespace EdgeDock
                 else if (page == "blue")
                 {
                     was = Tell();
-                    int radio = await SystemState.ReadBluetooth(); var found = radio == 1 ? await Blue.Read() : new List<Paired>();
-                    sys.Bluetooth = radio; paired = found;
-                    if (calling != Guid.Empty)
-                    {
-                        bool there = paired.Any(x => x.Box == calling && x.Connected == callOn), late = DateTime.UtcNow > callEnds;
-                        if (there || late) { missed = !there && callOn ? calling : Guid.Empty; calling = Guid.Empty; }
-                    }
+                    int radio = await SystemState.ReadBluetooth(); var found = radio == 1 ? await Blue.Read() : null;
+                    if (turn != radioTurn) return;
+                    sys.Bluetooth = radio; paired = found ?? paired; // kept while it is off, for the moment it comes back
+                    Answered();
                     now = Tell();
                 }
 #endif
@@ -184,11 +182,47 @@ namespace EdgeDock
         List<Paired> paired; Guid calling, missed, hinted; bool callOn; DateTime callEnds;
         string Tell() { return sys.Bluetooth + "|" + calling + missed + hinted + (paired == null ? "?" : string.Join("|", paired.Select(x => x.Name + x.Box + x.Connected + x.Battery + x.Sounds))); }
 
+        // Has the one that was called come, or gone, or is it too late?
+        bool Answered()
+        {
+            if (calling == Guid.Empty) return false;
+            bool there = sys.Bluetooth == 1 && paired != null && paired.Any(x => x.Box == calling && x.Connected == callOn);
+            if (!there && DateTime.UtcNow <= callEnds && sys.Bluetooth == 1) return false;
+            missed = !there && callOn ? calling : Guid.Empty; calling = Guid.Empty; return true;
+        }
+
+        // While the page is open it is looked at four times a second, which takes a few thousandths each, and shown at once.
+        bool blueWatch;
+        async void WatchBlue()
+        {
+            if (blueWatch) return;
+            blueWatch = true;
+            try
+            {
+                while (shown && centerOpen && centerPage == "blue")
+                {
+                    await Task.Delay(250);
+                    if (paired == null || radioBusy || sys.Bluetooth != 1) continue;
+                    var live = await Task.Run(() => Sound.Live());
+                    if (paired == null || radioBusy) continue;
+                    bool heard = Blue.Hear(paired, live), done = Answered();
+                    if (!heard && !done) continue;
+                    while (flying != null) await Task.Delay(15);
+                    if (!shown || !centerOpen || centerPage != "blue") break;
+                    StayCenter(); ShowCenter(); ReadPage(); // the battery follows
+                }
+            }
+            catch (Exception e) { Util.Log(e); }
+            finally { blueWatch = false; }
+        }
+
         void BluePage(bool opening)
         {
+            WatchBlue();
             var p = new StackPanel { Margin = new Thickness(14, 0, 14, 14) }; bars.Clear(); bool on = sys.Bluetooth == 1;
             if (sys.Bluetooth < 0) p.Children.Add(Small("这台电脑没有蓝牙"));
-            else if (!on) p.Children.Add(Small("蓝牙已关闭，打开后可以看到设备"));
+            else if (!on) p.Children.Add(Small(radioBusy ? "正在关闭…" : "蓝牙已关闭，打开后可以看到设备"));
+            else if (radioBusy) p.Children.Add(Small("正在打开…"));
             else if (paired == null) p.Children.Add(Small("正在读取…"));
             else if (paired.Count == 0) p.Children.Add(Small("还没有配对过设备"));
             var list = new StackPanel();
@@ -201,12 +235,7 @@ namespace EdgeDock
             {
                 var knob = new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(7), Background = on ? Brushes.White : Theme.Sub, HorizontalAlignment = on ? HorizontalAlignment.Right : HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(3, 0, 2, 0) };
                 sw = new Border { Width = 40, Height = 20, CornerRadius = new CornerRadius(10), Background = on ? Theme.Accent : Theme.Well, BorderBrush = on ? Theme.Accent : Theme.Track, BorderThickness = new Thickness(1), Child = knob, Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
-                Ui.Click(sw, async () =>
-                {
-                    sw.Opacity = 0.5;
-                    if (!await SystemState.SetRadio(RadioKind.Bluetooth, !on)) { OpenSettings("ms-settings:bluetooth"); return; }
-                    await Task.Delay(400); ReadPage();
-                });
+                Ui.Click(sw, () => SwitchRadio(RadioKind.Bluetooth, !on, "ms-settings:bluetooth"));
             }
             PageBox("蓝牙", sw, p, opening);
         }
@@ -221,7 +250,7 @@ namespace EdgeDock
             {
                 missed = hinted = Guid.Empty;
                 if (!d.Sounds) { hinted = d.Connected ? Guid.Empty : d.Box; StayCenter(); ShowCenter(); return; } // only headsets and speakers can be called from here
-                bool to = callOn = !d.Connected; calling = d.Box; callEnds = DateTime.UtcNow.AddSeconds(to ? 15 : 8); StayCenter(); ShowCenter();
+                bool to = callOn = !d.Connected; calling = d.Box; callEnds = DateTime.UtcNow.AddSeconds(to ? 15 : 5); StayCenter(); ShowCenter();
                 Then(() => { if (!Sound.Headset(d.Box, to)) callEnds = DateTime.UtcNow; });
             });
             if (d.Sounds && !busy) Ui.Tip(row, d.Connected ? "点一下断开" : "点一下连接", PlacementMode.Right);

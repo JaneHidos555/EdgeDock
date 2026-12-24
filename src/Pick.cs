@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
@@ -56,6 +56,18 @@ namespace EdgeDock
             var m = Menu(); var it = flyItem;
             m.Items.Add(Ui.Item("复制 " + picked.Count + " 个", CopyPicks));
             if (Here != null) m.Items.Add(Ui.Item("剪切 " + picked.Count + " 个", () => CopyFiles(Picked, true)));
+            if (Here != null)
+            {
+                if (picked.Count == 1) { string one = picked.First(); m.Items.Add(Ui.Item("重命名…", () => RenameFile(one))); }
+                m.Items.Add(Ui.Item("删除 " + picked.Count + " 个（进回收站）", () => DeleteFiles(Picked)));
+            }
+            if (Here != null)
+            {
+                int zips = Picked.Count(Zip.Is);
+                if (zips > 0) m.Items.Add(Ui.Item("解压 " + zips + " 个到这里", () => UnpackFiles(Picked)));
+                if (zips < picked.Count || zips > 1) m.Items.Add(Ui.Item("压缩成一个 ZIP", () => PackFiles(Picked)));
+            }
+            m.Items.Add(Ui.Item("复制路径", () => CopyPath(Picked)));
             m.Items.Add(Ui.Item("存入暂存", StashPicks));
             if (it.IsGroup && flyDir == null) m.Items.Add(Ui.Item("从分组移除（不删除文件）", () => { it.Items.RemoveAll(picked.Contains); picked.Clear(); SaveShelf(); }));
             else m.Items.Add(Ui.Item("放到文件架", () => { AddFiles(Picked, int.MaxValue); SaveShelf(); }));
@@ -70,6 +82,7 @@ namespace EdgeDock
             Border more = null;
             acts.Children.Add(Ui.Button("\uE8C8", "复制", CopyPicks));
             acts.Children.Add(Ui.Button("\uE896", "存入暂存", StashPicks));
+            if (Here != null) acts.Children.Add(Ui.Button("\uE74D", "删除（进回收站，可以撤销）", () => DeleteFiles(Picked)));
             acts.Children.Add(more = Ui.Button("\uE712", "更多", () => Pop(PickMenu(), more)));
             acts.Children.Add(Ui.Button("\uE711", "取消选择", ClearPicks, 30, 12));
             d.Children.Add(acts); d.Children.Add(pickText = Ui.Text("", 13, Theme.Text, true));
@@ -113,7 +126,7 @@ namespace EdgeDock
             {
                 Border tile = null;
                 for (var x = e.OriginalSource as DependencyObject; x != null && x != host; x = x is Visual ? VisualTreeHelper.GetParent(x) : LogicalTreeHelper.GetParent(x))
-                    if (x is Border && VisualTreeHelper.GetParent(x) == body) tile = (Border)x;
+                    if (x == noteView) return; else if (x is Border && VisualTreeHelper.GetParent(x) == body) tile = (Border)x;
                 pressed = tile == null ? null : (string)tile.Tag;
                 ctrl = Pressed(0x11); shift = Pressed(0x10);
                 bool itself = !(e.OriginalSource is Border) && !(e.OriginalSource is Panel); // picture or name
@@ -135,6 +148,15 @@ namespace EdgeDock
                 }
                 draw();
             };
+            // The frame holds the mouse, so the wheel has to be passed on to the list. What was pressed first stays the corner of the frame.
+            host.PreviewMouseWheel += (s, e) =>
+            {
+                if (!down || e.Source == sv) return;
+                e.Handled = true;
+                if (!drawing) { drawing = true; frame.Visibility = Visibility.Visible; timer.Start(); }
+                Turn(sv, e.Delta);
+            };
+            sv.ScrollChanged += (s, e) => { if (drawing && e.VerticalChange != 0) draw(); };
             host.MouseLeftButtonUp += (s, e) =>
             {
                 if (!down) return;

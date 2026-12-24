@@ -57,21 +57,21 @@ namespace EdgeDock
             string w = (p.BatteryChargeStatus & System.Windows.Forms.BatteryChargeStatus.NoSystemBattery) != 0 ? "" : " · " + Math.Round(p.BatteryLifePercent * 100) + "%";
             w = "周" + "日一二三四五六"[(int)n.DayOfWeek] + w;
             if (clockPower.Text != w) clockPower.Text = w;
-            if (centerOpen && centerPage != "") { if ((n - sysRead).TotalSeconds > (centerPage == "blue" && Calling ? 0.8 : 2.5)) ReadPage(); }
+            if (centerOpen && centerPage != "") { if ((n - sysRead).TotalSeconds > (centerPage == "sound" ? 0.8 : 2.5)) ReadPage(); }
             else if (centerOpen && (n - sysRead).TotalSeconds > 2) ReadSystem();
         }
 
         async void ReadSystem()
         {
-            if (sysBusy || turning) return;
-            sysBusy = true;
+            if (sysBusy || turning || radioBusy) return;
+            sysBusy = true; int turn = radioTurn;
             try
             {
                 var s = await SystemState.Read();
                 sysRead = DateTime.Now;
-                if (!centerOpen || centerPage != "" || turning || bars.Any(b => b.Dragging)) return;
+                if (!centerOpen || centerPage != "" || turning || turn != radioTurn || bars.Any(b => b.Dragging)) return;
                 while (flying != null) await Task.Delay(15);
-                if (!centerOpen || centerPage != "" || bars.Any(b => b.Dragging)) return;
+                if (!centerOpen || centerPage != "" || turn != radioTurn || bars.Any(b => b.Dragging)) return;
                 bool same = Describe(s) == Describe(sys);
                 sys = s;
                 if (!same) { StayCenter(); ShowCenter(); }
@@ -84,7 +84,30 @@ namespace EdgeDock
         void StayCenter() { centerAt = centerScroll == null ? 0 : centerScroll.VerticalOffset; }
 
         async void After(Task t) { await t; await Task.Delay(250); ReadSystem(); }
-        bool turning;
+        bool turning, radioBusy; int radioTurn; // what was read before a switch was touched no longer counts
+
+        // The switch moves at once; Windows needs a second or two for the radio itself.
+        async void SwitchRadio(RadioKind kind, bool on, string page)
+        {
+            if (radioBusy) return;
+            radioBusy = true; radioTurn++; ShowRadio(kind, on);
+            bool ok = false;
+            try { var t = SystemState.SetRadio(kind, on); ok = await Task.WhenAny(t, Task.Delay(12000)) == t && t.Result; }
+            catch (Exception e) { Util.Log(e); }
+            radioBusy = false; radioTurn++;
+            if (!ok) { ShowRadio(kind, !on); if (centerOpen) OpenSettings(page); return; } // Windows did not allow it here: go to its own switch
+            if (!centerOpen) return;
+            StayCenter(); ShowCenter(); await Task.Delay(300);
+            if (centerOpen) { if (centerPage == "") ReadSystem(); else ReadPage(); }
+        }
+        void ShowRadio(RadioKind kind, bool on)
+        {
+            if (kind == RadioKind.WiFi) sys.Wifi = on ? 1 : 0; else sys.Bluetooth = on ? 1 : 0;
+#if !WIN7
+            if (kind == RadioKind.Bluetooth && paired != null) foreach (var x in paired) { x.Connected = false; x.Battery = -1; }
+#endif
+            if (centerOpen) { StayCenter(); ShowCenter(); }
+        }
 #if WIN7
         bool Calling { get { return false; } }
 #else
@@ -171,6 +194,7 @@ namespace EdgeDock
             var head = new DockPanel { Margin = new Thickness(18, 14, 12, 8) };
             var tools = new StackPanel { Orientation = Orientation.Horizontal };
             DockPanel.SetDock(tools, Dock.Right);
+            Border off = null; off = Ui.Button("\uE7E8", "电源：锁定、睡眠、关机、重启", () => Pop(PowerMenu(), off), 30, 14); tools.Children.Add(off);
             tools.Children.Add(Ui.Button("\uE713", "Windows 设置", () => OpenSettings("ms-settings:"), 30, 13)); tools.Children.Add(Ui.Button("\uE711", "关闭", CloseFlyout, 30, 12));
             head.Children.Add(tools); head.Children.Add(Ui.Text("控制中心", 15, Theme.Text, true));
             var box = new DockPanel(); DockPanel.SetDock(head, Dock.Top); box.Children.Add(head);
@@ -179,6 +203,30 @@ namespace EdgeDock
             box.Children.Add(sv);
             OpenFlyout(box, opening);
         }
+
+        // Programs with something unsaved can still object, as with the menu of Windows itself.
+        ContextMenu PowerMenu()
+        {
+            var m = Menu(); string[] names = { "锁定", "睡眠", "关机", "重启" }, glyphs = { "\uE72E", "\uE708", "\uE7E8", "\uE777" };
+            for (int i = 0; i < 4; i++) { int n = i; m.Items.Add(Ui.Item(glyphs[n], names[n], () => { HidePanel(); PowerDo(n); })); }
+            return m;
+        }
+        static Action<int> PowerDo = n => System.Threading.Tasks.Task.Run(() =>
+        {
+            try
+            {
+                if (n == 0) LockWorkStation();
+                else if (n == 1) SetSuspendState(false, false, false);
+#if WIN7
+                else Util.Start("shutdown.exe", n == 2 ? "/s /t 0" : "/r /t 0");
+#else
+                else Util.Start("shutdown.exe", n == 2 ? "/s /hybrid /t 0" : "/r /t 0"); // as the start menu does it
+#endif
+            }
+            catch (Exception e) { Util.Log(e); }
+        });
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool LockWorkStation();
+        [System.Runtime.InteropServices.DllImport("powrprof.dll")] static extern bool SetSuspendState(bool hibernate, bool force, bool noWake);
 
         static void Cell(Grid g, FrameworkElement e, int row, int col, int span = 1)
         {
@@ -209,13 +257,7 @@ namespace EdgeDock
             bool on = state == 1;
             var dot = new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(17), Background = on ? Theme.Accent : Theme.Track, Child = Ui.Glyph(glyph, 16, on ? Brushes.White : Theme.Text), Cursor = Cursors.Hand };
             Ui.Tip(dot, state < 0 ? "这台电脑没有" : on ? "点一下关闭" : "点一下打开", PlacementMode.Bottom);
-            if (state >= 0) Ui.Click(dot, async () =>
-            {
-                dot.Opacity = 0.5;
-                bool ok = await SystemState.SetRadio(kind, !on);
-                if (!ok) { OpenSettings(page); return; } // Windows did not allow it here: go to its own switch
-                After(Task.FromResult(0));
-            });
+            if (state >= 0) Ui.Click(dot, () => SwitchRadio(kind, !on, page));
             var d = new DockPanel(); d.Children.Add(dot); d.Children.Add(Names(title, state < 0 ? "不可用" : on ? detail : "已关闭", Theme.Text, Theme.Sub));
             var b = Ui.Hoverable(d, 16); b.Padding = new Thickness(11, 0, 8, 0); b.Cursor = Cursors.Hand;
             Ui.Click(b, open ?? (() => OpenSettings(page)));

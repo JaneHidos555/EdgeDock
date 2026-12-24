@@ -86,6 +86,13 @@ namespace EdgeDock
             return m;
         }
 
+        public static MenuItem Item(string glyph, string text, Action a)
+        {
+            var d = new StackPanel { Orientation = Orientation.Horizontal }; var g = Glyph(glyph, 15, Theme.Text); g.Width = 20; g.Margin = new Thickness(0, 0, 10, 0); d.Children.Add(g);
+            d.Children.Add(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center });
+            var m = new MenuItem { Header = d }; m.Click += (s, e) => a(); return m;
+        }
+
         // A window of our own in the look of the panel. The last button is the default one.
         public static Window Dialog(string title, UIElement content, params Button[] buttons)
         {
@@ -134,7 +141,7 @@ namespace EdgeDock
         }
 
         // Asks for one or two lines of text. Returns null when cancelled.
-        public static string[] Ask(string title, string[] labels, string[] values)
+        public static string[] Ask(string title, string[] labels, string[] values, int mark = -1) // mark: only so much of the first line is selected
         {
             var p = new StackPanel();
             var boxes = new TextBox[labels.Length];
@@ -147,7 +154,7 @@ namespace EdgeDock
             var no = new Button { Content = "取消", IsCancel = true };
             var w = Dialog(title, p, no, ok);
             ok.Click += (s, e) => w.DialogResult = true;
-            w.Loaded += (s, e) => { boxes[0].Focus(); boxes[0].SelectAll(); };
+            w.Loaded += (s, e) => { boxes[0].Focus(); if (mark < 0) boxes[0].SelectAll(); else boxes[0].Select(0, Math.Min(mark, boxes[0].Text.Length)); };
             if (w.ShowDialog() != true) return null;
             var r = new string[boxes.Length];
             for (int i = 0; i < r.Length; i++) r[i] = boxes[i].Text.Trim();

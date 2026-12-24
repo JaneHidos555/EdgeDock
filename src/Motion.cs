@@ -59,7 +59,7 @@ namespace EdgeDock
         // Draws what has changed right now and returns when it has been handed to the screen. WPF does this itself when a window is
         // resized, but offers no way to ask for it; without it, what is needed is only drawn some pictures later.
         static System.Reflection.MethodInfo drawNow, drawn, channel, flush; static object drawer; static bool noDraw;
-        bool DrawNow()
+        bool DrawNow(bool wait = true)
         {
             if (noDraw) return false;
             try
@@ -73,6 +73,7 @@ namespace EdgeDock
                 }
                 ((UIElement)Content).UpdateLayout();
                 drawNow.Invoke(drawer, new object[] { PresentationSource.FromVisual(this).CompositionTarget });
+                if (!wait) return true;
                 drawn.Invoke(drawer, null); var c = channel.Invoke(drawer, null); if (c != null) flush.Invoke(c, null); // it is drawn on another thread: until that is through
                 return true;
             }
@@ -144,7 +145,7 @@ namespace EdgeDock
         }
         void Clean()
         {
-            if (moving || flight != null || ride != null || cover != null) return; // looks again after the next interval
+            if (moving || flight != null || ride != null || blending) return; // looks again after the next interval
             cleaner.Stop(); bool closed = !shown;
             canvases.Clear(); Flight.Forget(); Glass.Forget();
             var since = hiddenAt;
@@ -174,33 +175,30 @@ namespace EdgeDock
             foreach (var p in parts.Select(e => VisualTreeHelper.GetParent(e) as UIElement).Where(p => p != null).Distinct()) if (on) p.Opacity = 0.01; else p.ClearValue(OpacityProperty);
         }
 
-        Flight cover;
-        void Hold()
-        {
-            if (former != null) former.Cover = new Flight(former.Pic, former.X, former.Y, former.W, former.H, hwnd, true, Home, Home, Off1, Dim, () => { }, int.MinValue, null, true);
-        }
-        // The old page is no longer in the real window from here on.
-        void Held() { if (cover != null) { cover.Begin(true); cover.Hold(); DrawNow(); } }
-
         // Ends what is on its way at once, with everything in its place.
         void Land()
         {
-            if (flight != null) flight.Stop();
-            if (cover != null) { cover.Stop(); cover = null; }
+            EndBlend(); if (flight != null) flight.Stop();
             if (flying != null) Veil(flying, false);
             flight = null; flying = null;
         }
 
         // What was shown until now, as a picture, while it is still there.
-        class Former { public int[] Pic; public int X, Y, W, H; public Flight Cover; }
+        class Former { public UIElement[] Parts; public int[] Pic; public int X, Y, W, H; }
         Former former;
         void Remember()
         {
             former = null;
             var old = flyout.Child as Border; var box = old == null ? null : old.Child as Panel;
-            if (box == null || !Moves || !shown || !flyShown || coming || moving || still || flight != null || flyKind == null || flyKind == FlyKind()) return;
+            if (box == null || !Moves || !shown || !flyShown || coming || moving || still || flyKind == null || flyKind == FlyKind()) return;
+            if (blending) { former = Halfway(); EndBlend(); return; } // clicked on before the last page had quite arrived
+            if (flight != null)
+            {
+                var f0 = flight; if (flying != null) Veil(flying, false);
+                flight = null; flying = null; Swap(f0); f0.Stop();
+            }
             bool same = settingsOpen && flyKind.StartsWith("settings|"); var parts = Inside(box, same); if (parts.Length == 0) return;
-            var f = new Former(); f.Pic = Picture(parts, out f.X, out f.Y, out f.W, out f.H); if (f.Pic != null) former = f;
+            var f = new Former { Parts = parts }; f.Pic = Picture(parts, out f.X, out f.Y, out f.W, out f.H); if (f.Pic != null) former = f;
         }
         // While moving about in the settings the categories stay where they are.
         static UIElement[] Inside(Panel box, bool settings) { return settings ? box.Children.OfType<Grid>().SelectMany(g => g.Children.Cast<UIElement>()).ToArray() : new UIElement[] { box }; }
@@ -209,12 +207,12 @@ namespace EdgeDock
         void Enter(UIElement[] parts, Panel box, double dx, double dy, bool above)
         {
             var old = former; former = null;
-            Land(); cover = old == null ? null : old.Cover;
+            if (old != null) { Cross(parts, old, dx, dy); return; }
+            Land();
             flying = parts; Veil(parts, true); // all but unseen, but it can be clicked already
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (flying != parts) return;
-                var c0 = cover; cover = null; if (c0 != null) Dispatcher.BeginInvoke(new Action(c0.Stop), DispatcherPriority.Background); // at the latest
                 if (!shown || !flyShown || !parts.All(e => ((Visual)Content).IsAncestorOf(e)) || (box != null && !((Visual)Content).IsAncestorOf(box))) { Land(); return; }
                 int x, y, w, h, bx, by, bw, bh; int[] card = null; var pieces = new List<Flight.Piece>();
                 int[] pic = Picture(box != null ? new UIElement[] { box } : parts, out bx, out by, out bw, out bh);
@@ -227,16 +225,11 @@ namespace EdgeDock
                 else
                 {
                     x = bx; y = by; w = bw; h = bh;
-                    if (old != null)
-                    {
-                        int r = Math.Max(x + w, old.X + old.W), b = Math.Max(y + h, old.Y + old.H); x = Math.Min(x, old.X); y = Math.Min(y, old.Y); w = r - x; h = b - y;
-                        pieces.Add(new Flight.Piece { Pic = old.Pic, Wide = old.W, W = old.W, H = old.H, X = old.X - x, Y = old.Y - y, Dx = Look == Fades || Look == Grows ? 0 : -dx * 0.6 * K, Dy = Look == Fades || Look == Grows ? 0 : -dy * 0.6 * K, Out = true });
-                    }
                 }
                 // Every piece a moment after the one above it; a long page does not take longer for that.
                 var cut = Flight.Cut(pic, bw, bh, bx - x, by - y, (int)Math.Round(5 * K)); double each = Math.Min(0.022, 0.16 / Math.Max(1, cut.Count)) * Pace;
                 double px = box != null ? 0 : dx, py = box != null ? 16 : dy; if (Look == Fades) px = py = 0; else if (Look == Rises || Look == Grows) { py = Math.Max(Math.Abs(px), Math.Abs(py)); px = 0; } else if (Look == Springs) { px *= 1.4; py *= 1.4; }
-                double start = old != null || box != null ? 0.03 * Pace : 0;
+                double start = box != null ? 0.03 * Pace : 0;
                 foreach (var c in cut) { c.Dx = px * K; c.Dy = py * K; }
                 int n = 0; foreach (var c in cut.OrderBy(q => q.Y)) c.Wait = start + each * n++;
                 pieces.AddRange(cut);
@@ -247,9 +240,19 @@ namespace EdgeDock
                         if (flight != f) return;
                         Veil(parts, false);
                         flight = null; flying = null; Swap(f);
-                    }), DispatcherPriority.Send), int.MinValue, pieces, c0 != null);
-                if (c0 != null) { f.Begin(); c0.Vanish(false); }
+                    }), DispatcherPriority.Send), int.MinValue, pieces);
             }), DispatcherPriority.Loaded);
+        }
+
+        // The head of a page and what is below it.
+        static List<Flight.Piece> Halves(int[] pic, int w, int h, int x, int y, UIElement[] parts)
+        {
+            double head = 0; var page = parts.Length == 1 ? parts[0] as DockPanel : null;
+            if (page != null) foreach (UIElement e in page.Children) { if (DockPanel.GetDock(e) != Dock.Top || e == page.Children[page.Children.Count - 1]) break; head += e.DesiredSize.Height; }
+            int cut = Math.Min(h, (int)Math.Round(head * h / Math.Max(1, page == null ? h : page.ActualHeight))); var l = new List<Flight.Piece>();
+            if (cut > 0) l.Add(new Flight.Piece { Pic = pic, Wide = w, W = w, H = cut, X = x, Y = y });
+            if (cut < h) l.Add(new Flight.Piece { Pic = pic, Wide = w, Sy = cut, W = w, H = h - cut, X = x, Y = y + cut });
+            return l;
         }
 
         // Moves e from a little way off to its place. Nothing is left behind on it, so that it is sharp afterwards.

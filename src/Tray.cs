@@ -105,7 +105,7 @@ namespace EdgeDock
                 if (RegisterClass(ref c) == 0) throw new System.ComponentModel.Win32Exception();
                 var t = new WF.Timer { Interval = 500 };
                 t.Tick += (s, e) => { try { Keep(); } catch (Exception x) { Util.Log(x); } };
-                t.Start(); Keep();
+                t.Start(); quick = t; Keep();
                 WF.Application.Run();
             }
             catch (Exception e) { Util.Log(e); }
@@ -124,11 +124,76 @@ namespace EdgeDock
                 Front();
                 // Everybody announces the icons again, as after a restart of Explorer.
                 SendNotifyMessage(new IntPtr(0xFFFF), RegisterWindowMessage("TaskbarCreated"), IntPtr.Zero, IntPtr.Zero);
+                since = DateTime.UtcNow; compared = 0; if (quick != null) quick.Interval = 30; // they all answer now, and must find this window first
             }
             else if (FindWindowEx(IntPtr.Zero, IntPtr.Zero, Cls, null) != window) Front();
+            double age = (DateTime.UtcNow - since).TotalSeconds;
+            if (age > 5 && quick != null && quick.Interval != 500) quick.Interval = 500;
+            if (age > (compared == 0 ? 3 : compared == 1 ? 9 : 60 * (compared - 1)))
+            {
+                compared++; bool first = compared == 1;
+                System.Threading.Tasks.Task.Run(() => { try { Compare(first); } catch (Exception e) { Util.Log(e); } }); // asks this very window, so not from here
+            }
             IntPtr band = GetProp(real, Band);
             if (GetProp(window, Band) != band) SetProp(window, Band, band);
         }
+        // ---------- what was missed ----------
+
+        // An icon announced in the moment Explorer's window was in front again went past this one. Windows 11 keeps a list of all
+        // icons there ever were; those that are in the taskbar now but not here are asked for once more, and nobody else is.
+        static WF.Timer quick; static DateTime since; static int compared;
+        static readonly Dictionary<uint, int> asked = new Dictionary<uint, int>();
+        [StructLayout(LayoutKind.Sequential)] struct IDENT { public int size; public IntPtr window; public uint id; public Guid guid; }
+        [DllImport("shell32.dll")] static extern int Shell_NotifyIconGetRect(ref IDENT i, out Native.RECT r);
+        delegate bool Each(IntPtr h, IntPtr l);
+        [DllImport("user32.dll")] static extern bool EnumWindows(Each e, IntPtr l);
+        static bool There(IntPtr h, uint id, Guid g) { Native.RECT r; var i = new IDENT { window = h, id = id, guid = g }; i.size = Marshal.SizeOf(i); return Shell_NotifyIconGetRect(ref i, out r) == 0; }
+        static List<IntPtr> Tops() { var l = new List<IntPtr>(); EnumWindows((h, x) => { l.Add(h); return true; }, IntPtr.Zero); return l; }
+
+        static void Compare(bool first)
+        {
+            using (var all = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Control Panel\NotifyIconSettings"))
+            {
+                if (all == null) // older systems: everybody is asked a second time
+                {
+                    if (first) SendNotifyMessage(new IntPtr(0xFFFF), RegisterWindowMessage("TaskbarCreated"), IntPtr.Zero, IntPtr.Zero);
+                    return;
+                }
+                uint shell, me = (uint)System.Diagnostics.Process.GetCurrentProcess().Id; Native.GetWindowThreadProcessId(GetShellWindow(), out shell);
+                var apps = Tops().GroupBy(h => { uint p; Native.GetWindowThreadProcessId(h, out p); return p; }).Where(g => g.Key != shell && g.Key != me)
+                    .Select(g => new { Pid = g.Key, Name = AppOf(g.First()), Windows = g.ToList() }).Where(a => a.Name.Length > 0).ToLookup(a => a.Name, StringComparer.OrdinalIgnoreCase);
+                foreach (string n in all.GetSubKeyNames())
+                    using (var k = all.OpenSubKey(n))
+                    {
+                        string exe = k.GetValue("ExecutablePath") as string; if (string.IsNullOrEmpty(exe)) continue;
+                        var from = apps[exe.Substring(exe.LastIndexOf('\\') + 1).Replace(".exe", "")]; if (!from.Any()) continue;
+                        Guid g; object uid = k.GetValue("UID");
+                        if (Guid.TryParse(k.GetValue("IconGuid") as string, out g))
+                        {
+                            if (Known(g.ToString()) || !There(IntPtr.Zero, 0, g)) continue;
+                            foreach (var a in from) Again(a.Pid, a.Windows);
+                        }
+                        else if (uid != null)
+                        {
+                            uint id = unchecked((uint)Convert.ToInt64(uid));
+                            foreach (var a in from) if (a.Windows.Any(h => !Known(h + "/" + id) && There(h, id, Guid.Empty))) Again(a.Pid, a.Windows);
+                        }
+                    }
+            }
+        }
+        static bool Known(string key) { lock (gate) return icons.Any(i => i.Key == key || i.Window + "/" + i.Id == key); }
+        static void Again(IntPtr h)
+        {
+            uint pid; if (h == IntPtr.Zero || Native.GetWindowThreadProcessId(h, out pid) == 0) return;
+            Again(pid, Tops().Where(x => { uint p; Native.GetWindowThreadProcessId(x, out p); return p == pid; }).ToList());
+        }
+        static void Again(uint pid, List<IntPtr> windows)
+        {
+            lock (asked) { int n; asked.TryGetValue(pid, out n); if (n >= 3) return; asked[pid] = n + 1; } // it may not know how to
+            int m = RegisterWindowMessage("TaskbarCreated");
+            foreach (var h in windows) SendNotifyMessage(h, m, IntPtr.Zero, IntPtr.Zero);
+        }
+
         static void Front() { Native.SetWindowPos(window, new IntPtr(-1), 0, 0, 0, 0, 0x13); }
 
         static void Close()
@@ -183,10 +248,13 @@ namespace EdgeDock
             bool isNew = t == null;
             if (isNew)
             {
-                if (what == 1 && (flags & 3) != 3) return false; // a change of something not known yet, and not enough to show it
+                if (what == 1 && (flags & 3) != 3) { Again(hwnd); return false; } // a change of something not known yet, and not enough to show it
+                if (hwnd == IntPtr.Zero) return false;
                 t = new TrayIcon { Key = key, App = AppOf(hwnd) };
             }
-            t.Window = hwnd; t.Id = id; t.Guid = guid;
+            // With a GUID a program may leave out the window later on. It is still the one the icon was made with.
+            if (hwnd != IntPtr.Zero) { t.Window = hwnd; t.Id = id; }
+            if (guid != Guid.Empty) t.Guid = guid;
             if ((flags & 1) != 0) t.Callback = I(p, 24);
             if ((flags & 2) != 0) t.Image = Picture(new IntPtr(I(p, 28))) ?? t.Image;
             if ((flags & 4) != 0) t.Tip = S(p, 32, 128);

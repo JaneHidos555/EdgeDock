@@ -84,11 +84,12 @@ namespace EdgeDock
             FolderNote("正在" + what + " " + files.Length + " 个…", 600000);
             // Packing programs delete their unpacked files as soon as the drop returns, so those are fetched before that.
             string temp = Path.GetTempPath(); bool now = files.Any(f => f.StartsWith(temp, StringComparison.OrdinalIgnoreCase));
-            Held(() => FileJob(files, folder, move, ok => Dispatcher.BeginInvoke(new Action(() =>
+            Work(files.Select(f => new FileOps.Step { What = move ? FileOps.Kind.Move : FileOps.Kind.Copy, From = f, Folder = folder }).ToList(), now, r =>
             {
-                FolderNote(ok ? "已" + what + " " + files.Length + " 个" : "没有全部完成", 1800); RefreshFolder();
-                if (after != null) after(ok);
-            })), now));
+                Remembered(move ? Did.Moved : Did.Copied, what + " " + r.All.Count + " 个", r.All); // what was replaced or merged is not among them
+                FolderNote(r.Ok ? "已" + what + " " + files.Length + " 个" : "没有全部完成", r.All.Count > 0 ? 6000 : 1800, r.All.Count > 0); RefreshFolder();
+                if (after != null) after(r.Ok);
+            });
         }
 
         // ---------- clipboard ----------
@@ -121,12 +122,22 @@ namespace EdgeDock
 
         ContextMenu PageMenu()
         {
-            var m = Menu();
+            var m = Menu(); FillPage(m);
+            m.Opened += (s, e) => { m.Items.Clear(); FillPage(m); }; // what can be undone changes
+            return m;
+        }
+        void FillPage(ContextMenu m)
+        {
             var paste = Ui.Item("粘贴", PasteFiles); m.Items.Add(paste);
+            if (Here != null)
+            {
+                m.Items.Add(Ui.Item("新建文件夹…", () => NewThing(true))); m.Items.Add(Ui.Item("新建文本文档…", () => NewThing(false)));
+                if (undos.Count > 0) m.Items.Add(Ui.Item("撤销：" + undos[undos.Count - 1].Label, Undo));
+                m.Items.Add(SortMenu());
+            }
             m.Items.Add(Ui.Item("全选", PickAll));
             if (Here != null) { string dir = Here; m.Items.Add(Ui.Item("在资源管理器中打开", () => OpenPath(dir))); if (flyDir != null) m.Items.Add(Ui.Item("把这个文件夹放到文件架", () => { AddFiles(new[] { dir }, int.MaxValue); SaveShelf(); })); }
-            m.Opened += (s, e) => paste.IsEnabled = ClipData.HasFiles;
-            return m;
+            paste.IsEnabled = ClipData.HasFiles;
         }
         void PickAll() { foreach (var b in Tiles) picked.Add((string)b.Tag); ShowPicks(); }
 
@@ -147,24 +158,32 @@ namespace EdgeDock
             if (!FolderOpen || Addressing) return;
             var mod = Keyboard.Modifiers; e.Handled = true;
             if (mod == ModifierKeys.Control && e.Key == Key.L) { FocusAddress(Here); return; }
+            if (TabKeys(e.Key, mod)) return;
             if (mod == ModifierKeys.Control && e.Key == Key.C) CopyFiles(Picked, false);
             else if (mod == ModifierKeys.Control && e.Key == Key.X && Here != null) CopyFiles(Picked, true);
             else if (mod == ModifierKeys.Control && e.Key == Key.V) PasteFiles();
             else if (mod == ModifierKeys.Control && e.Key == Key.A) PickAll();
             else if (mod == ModifierKeys.None && e.Key == Key.Escape && picked.Count > 0) ClearPicks();
+            else if (mod == ModifierKeys.Control && e.Key == Key.Z) Undo();
+            else if (mod == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.N) NewThing(true);
+            else if (mod == ModifierKeys.None && e.Key == Key.F2 && Here != null && picked.Count == 1) RenameFile(picked.First());
+            else if (mod == ModifierKeys.None && e.Key == Key.Delete && Here != null && picked.Count > 0) DeleteFiles(Picked);
+            else if (mod == ModifierKeys.None && e.Key == Key.F5) RefreshFolder();
             else if (mod == ModifierKeys.None && e.Key == Key.Back) Up();
             else e.Handled = false;
         }
 
         // ---------- a word at the lower end ----------
 
-        Border noteView; string noteText; DateTime noteUntil; DispatcherTimer noteTimer;
+        Border noteView; TextBlock noteWords, noteBack; bool noteUndo; Action noteStop; string noteText; DateTime noteUntil; DispatcherTimer noteTimer;
         Border NoteView()
         {
+            noteWords = Ui.Text("", 12.5, Theme.Text); noteBack = Ui.Text("撤销", 12.5, Theme.Accent, true); noteBack.Margin = new Thickness(14, 0, 0, 0); noteBack.Background = System.Windows.Media.Brushes.Transparent; noteBack.Cursor = Cursors.Hand;
+            Ui.Click(noteBack, () => { if (noteStop != null) noteStop(); else Undo(); }); var line = new StackPanel { Orientation = Orientation.Horizontal }; line.Children.Add(noteWords); line.Children.Add(noteBack);
             noteView = new Border
             {
-                Background = Theme.Tip, CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 6, 14, 7), BorderBrush = Theme.Hover, BorderThickness = new Thickness(1), IsHitTestVisible = false,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(12, 0, 12, 12), Child = Ui.Text("", 12.5, Theme.Text)
+                Background = Theme.Tip, CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 6, 14, 7), BorderBrush = Theme.Hover, BorderThickness = new Thickness(1),
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(12, 0, 12, 12), Child = line
             };
             PaintNote();
             return noteView;
@@ -173,16 +192,17 @@ namespace EdgeDock
         {
             if (noteView == null) return;
             bool on = noteText != null && DateTime.UtcNow < noteUntil;
-            if (on) ((TextBlock)noteView.Child).Text = noteText;
+            if (on) { noteWords.Text = noteText; noteBack.Text = noteStop != null ? "取消" : "撤销"; noteBack.Visibility = noteUndo ? Visibility.Visible : Visibility.Collapsed; noteView.IsHitTestVisible = noteUndo; }
             noteView.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         }
-        void FolderNote(string text, int ms)
+        void FolderNote(string text, int ms, bool undo = false, Action stop = null)
         {
+            bool other = (noteStop == null) != (stop == null); noteStop = stop;
             noteUntil = DateTime.UtcNow.AddMilliseconds(ms);
             if (noteTimer == null) { noteTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) }; noteTimer.Tick += (s, e) => { if (DateTime.UtcNow < noteUntil) return; noteTimer.Stop(); PaintNote(); }; }
             noteTimer.Stop(); if (ms > 0) noteTimer.Start();
-            if (text == noteText && noteView != null && noteView.IsVisible && ms > 0) return;
-            noteText = text; PaintNote();
+            if (!other && text == noteText && undo == noteUndo && noteView != null && noteView.IsVisible && ms > 0) return;
+            noteText = text; noteUndo = undo; PaintNote();
         }
 
         // ---------- staying up to date ----------
@@ -213,7 +233,7 @@ namespace EdgeDock
                 renew.Tick += (s, e) =>
                 {
                     if (!shown || !FolderOpen) { renew.Stop(); return; }
-                    if (Addressing || hold > 0 || dragItem != null || moving || flight != null || Mouse.LeftButton == MouseButtonState.Pressed) return;
+                    if (Addressing || hold > 0 || dragItem != null || moving || blending || flight != null || Mouse.LeftButton == MouseButtonState.Pressed) return;
                     renew.Stop(); ShowFlyout(flyItem);
                 };
             }

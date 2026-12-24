@@ -13,7 +13,7 @@ using System.Windows.Media.Imaging;
 namespace EdgeDock
 {
     // Text != null: a piece of text. Otherwise File is a picture or any other file.
-    public class StashItem { public string Text, File; public long Ticks; public bool Mark; }
+    public class StashItem { public string Text, File; public long Ticks; public bool Mark; public List<string> Signs; }
     public class StashChat { public string Id, Name; public List<StashItem> Items = new List<StashItem>(); }
     public class StashBook { public string Current; public List<StashChat> Chats = new List<StashChat>(); }
 
@@ -23,6 +23,7 @@ namespace EdgeDock
         static readonly string FilePath = Path.Combine(Store.Dir, "chats.json"), Older = Path.Combine(Store.Dir, "stash.json");
         static readonly string[] Pictures = { ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".tif", ".tiff" };
         static StashBook book;
+        public static bool IsLoaded { get { return book != null; } }
         public static StashBook Book { get { return book ?? (book = Load()); } }
         public static List<StashChat> Chats { get { return Book.Chats; } }
         public static StashChat Chat { get { return Chats.FirstOrDefault(c => c.Id == Book.Current) ?? Chats[0]; } }
@@ -110,8 +111,8 @@ namespace EdgeDock
         StashItem stashFull; // long text shown completely
         StashItem editing; string draftBefore = ""; // text being changed, and what stood in the box before
 
-        void ToggleStash() { if (stashOpen) CloseFlyout(); else { Latest(); ShowStash(); } }
-        void Latest() { viewEnd = int.MaxValue; viewCount = Page; }
+        void ToggleStash() { if (stashOpen) CloseFlyout(); else { stashOnly = null; Latest(); ShowStash(); } }
+        void Latest() { viewEnd = int.MaxValue; viewCount = Page; if (stashOnly != "open") stashOnly = null; } // what is new must not be hidden
         void Stay() { if (stashOpen && stashScroll != null) stayAt = stashScroll.VerticalOffset; }
 
         // A box with a sheet and a picture sticking out: things put aside for a moment.
@@ -287,12 +288,12 @@ namespace EdgeDock
         {
             bool opening = !flyShown;
             stashOpen = true; settingsOpen = centerOpen = launchOpen = false; flyItem = null;
-            var items = StashStore.Items;
+            var items = StashShown();
 
             var head = new DockPanel { Margin = new Thickness(18, 14, 12, 8) };
             var tools = new StackPanel { Orientation = Orientation.Horizontal };
             DockPanel.SetDock(tools, Dock.Right);
-            if (items.Count > 0) tools.Children.Add(Ui.Button("\uE74D", "清空这个对话", ClearStash));
+            if (StashStore.Items.Count > 0) tools.Children.Add(Ui.Button("\uE74D", "清空这个对话", ClearStash));
             tools.Children.Add(Ui.Button("\uE713", "占用、清理和存放位置", () => { settingsPage = 5; settingsScroll = 0; ShowSettings(); }));
             var pin = Ui.Button(pinned ? "\uE77A" : "\uE718", pinned ? "取消固定" : "固定，不自动收起", () => { pinned = !pinned; Stay(); ShowStash(); });
             if (pinned) pin.Background = Theme.Active;
@@ -305,16 +306,18 @@ namespace EdgeDock
             if (start > 0) list.Children.Add(StashMore("显示更早的 " + start + " 条", () => { jumpTo = items[start]; viewEnd = end; viewCount += Page; ShowStash(); }));
             for (int k = start; k < end; k++) { var card = StashCard(items[k]); stashCards[items[k]] = card; list.Children.Add(card); }
             if (end < items.Count) list.Children.Add(StashMore("显示更晚的 " + (items.Count - end) + " 条", () => { jumpTo = items[end - 1]; viewEnd = end + Page; viewCount += Page; ShowStash(); }));
-            if (items.Count == 0)
+            if (items.Count == 0 && stashOnly != null) { var none = Ui.Text(stashOnly == "open" ? "都解决了" : "没有这个标记的内容", 12.5, Theme.Sub); none.HorizontalAlignment = HorizontalAlignment.Center; none.Margin = new Thickness(0, 0, 0, 60); list.Children.Add(none); }
+            else if (items.Count == 0)
                 list.Children.Add(new TextBlock
                 {
-                    Text = "待会儿要用的东西先放这里\n\n打字、粘贴，或者把文字、图片、文件拖进来\n点一下就复制，也能直接拖出去", FontSize = 12.5 * Theme.FontScale, LineHeight = 21 * Theme.FontScale, Foreground = Theme.Sub,
+                    Text = "待会儿要用的东西先放这里\n\n打字、粘贴，或者把文字、图片、文件拖进来\n点一下就复制，也能直接拖出去；点图片是放大看", FontSize = 12.5 * Theme.FontScale, LineHeight = 21 * Theme.FontScale, Foreground = Theme.Sub,
                     TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10, 0, 0, 60)
                 });
 
             var box = new DockPanel();
             DockPanel.SetDock(head, Dock.Top); box.Children.Add(head);
             var chats = StashChats(); DockPanel.SetDock(chats, Dock.Top); box.Children.Add(chats);
+            signRow = new Decorator { Child = SignFilter() }; DockPanel.SetDock(signRow, Dock.Top); box.Children.Add(signRow);
             var write = StashWrite(); DockPanel.SetDock(write, Dock.Bottom); box.Children.Add(write);
             stashScroll = Scroll(list, true);
             stashToast = new Border
@@ -325,16 +328,26 @@ namespace EdgeDock
             var middle = new Grid { ClipToBounds = true };
             middle.Children.Add(stashScroll); BuildTimeline(middle, items); middle.Children.Add(stashToast);
             box.Children.Add(middle);
-            OpenFlyout(box, opening);
             var sv = stashScroll; var to = jumpTo; bool flash = jumpFlash; double? stay = stayAt;
             jumpTo = null; jumpFlash = false; stayAt = null;
-            sv.Loaded += (s, e) =>
+            // Already where it belongs when it is first measured. Later would be too late: the picture that slides in is taken before that.
+            bool placed = false, end1 = to == null && stay == null;
+            Action place = () =>
             {
+                if (placed || sv != stashScroll || sv.ViewportHeight <= 0) return;
+                placed = true;
                 if (to != null) JumpTo(to, flash);
                 else if (stay != null) sv.ScrollToVerticalOffset(stay.Value);
                 else sv.ScrollToEnd(); // newest at the bottom, as in a chat
             };
-            sv.ScrollChanged += (s, e) => { if (e.ExtentHeightChange != 0) cardAt = null; MarkVisible(); };
+            sv.ScrollChanged += (s, e) =>
+            {
+                if (!placed) place(); // the first time it is known how large everything is, still within the same layout
+                else if (e.ExtentHeightChange != 0) { cardAt = null; if (placed && end1 && sv.VerticalOffset < sv.ScrollableHeight) sv.ScrollToEnd(); } // a picture turned out taller
+                else if (e.VerticalChange != 0) end1 = sv.VerticalOffset >= sv.ScrollableHeight - 1;
+                MarkVisible();
+            };
+            OpenFlyout(box, opening);
         }
 
         static FrameworkElement StashMore(string text, Action a)
@@ -406,7 +419,7 @@ namespace EdgeDock
         void OpenChat(StashChat c)
         {
             if (c == StashStore.Chat) return;
-            StashStore.Book.Current = c.Id; StashStore.Save(); Latest(); ShowStash();
+            StashStore.Book.Current = c.Id; StashStore.Save(); stashOnly = null; Latest(); ShowStash();
         }
 
         void MoveStash(StashItem i, StashChat to)
@@ -474,14 +487,15 @@ namespace EdgeDock
                 var img = new Image { Height = 110, HorizontalAlignment = HorizontalAlignment.Left, Stretch = Stretch.Uniform, Margin = new Thickness(0, 6, 0, 0) };
                 Icons.Shell(img, i.File, (int)(300 * K)); s.Children.Add(img);
             }
-            var time = Ui.Text(StashTime(new DateTime(i.Ticks)), 11, Theme.Sub); time.Margin = new Thickness(0, 5, 0, 0); s.Children.Add(time);
+            var time = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 5, 0, 0) }; time.Children.Add(Ui.Text(StashTime(new DateTime(i.Ticks)), 11, Theme.Sub)); s.Children.Add(time);
+            if (i.Signs != null) foreach (string x in i.Signs.Take(8)) { var p = Emoji.Show(x, 13); p.Margin = new Thickness(6, 0, 0, 0); time.Children.Add(p); }
             return s;
         }
 
         void GoTo(StashItem i)
         {
             if (stashCards.ContainsKey(i)) { JumpTo(i, true); return; }
-            int at = StashStore.Items.IndexOf(i);
+            int at = StashShown().IndexOf(i);
             viewEnd = Math.Max(Page, at + Page / 2); viewCount = Page;
             jumpTo = i; jumpFlash = true; ShowStash();
         }
@@ -522,7 +536,7 @@ namespace EdgeDock
         FrameworkElement StashCard(StashItem i)
         {
             var body = new StackPanel();
-            bool gone = i.File != null && !Exists(i.File);
+            bool gone = i.File != null && !Exists(i.File); Image large = null;
             if (i.Text != null)
             {
                 var t = new TextBlock { Text = i.Text, FontSize = 13 * Theme.FontScale, Foreground = Theme.Text, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -540,7 +554,9 @@ namespace EdgeDock
             {
                 var img = new Image { MaxHeight = 190, MaxWidth = 290, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left, MinHeight = 40 };
                 RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-                Icons.Shell(img, i.File, (int)(300 * K));
+                img.MinHeight = PicHeight(i.File); // the room is there before the picture is
+                Icons.Shell(img, i.File, (int)(300 * K), "k");
+                large = img; img.Cursor = Cursors.Hand;
                 body.Children.Add(img);
             }
             else
@@ -559,7 +575,18 @@ namespace EdgeDock
             if (i.Text != null) act.Children.Add(Ui.Button("\uE70F", "编辑", () => Edit(i), 22, 12));
             act.Children.Add(Ui.Button("\uE8C8", "复制", () => CopyStash(i), 22, 12));
             act.Children.Add(Ui.Button("\uE74D", "删除", () => { StashStore.Remove(i); Stay(); ShowStash(); }, 22, 12));
-            foot.Children.Add(act); foot.Children.Add(Ui.Text(StashTime(new DateTime(i.Ticks)), 11, Theme.Sub));
+            bool choosing = false; Border smile = Ui.Hoverable(Smile(), 8); smile.Width = smile.Height = 22; Ui.Tip(smile, "贴个标记", PlacementMode.Bottom); act.Children.Add(smile);
+            Ui.Click(smile, () => { var sm = SignMenu(i); choosing = true; sm.Closed += (s, e) => { choosing = false; act.Opacity = 0; }; Pop(sm, smile); });
+            var time = Ui.Text(StashTime(new DateTime(i.Ticks)), 11, Theme.Sub); time.Margin = new Thickness(0, 0, 5, 0); DockPanel.SetDock(time, Dock.Left);
+            if (Has(i, Emoji.Done)) foreach (UIElement x in body.Children) x.Opacity = 0.5; // done: steps back behind what is still open
+            foot.Children.Add(act); foot.Children.Add(time);
+            if (i.Signs != null)
+            {
+                Panel chips = i.Signs.Count > 3 ? (Panel)new WrapPanel { Margin = new Thickness(-3, 5, 0, -2) } : new StackPanel { Orientation = Orientation.Horizontal };
+                foreach (string x in i.Signs) chips.Children.Add(SignChip(i, x));
+                if (i.Signs.Count > 3) body.Children.Add(chips); else foot.Children.Add(chips);
+            }
+            foot.LastChildFill = i.Signs != null && i.Signs.Count <= 3;
             body.Children.Add(foot);
 
             var b = Ui.Hoverable(body, 12, Theme.Card);
@@ -568,21 +595,46 @@ namespace EdgeDock
             b.CacheMode = new BitmapCache { RenderAtScale = K, SnapsToDevicePixels = true };
             if (gone) b.Opacity = 0.5;
             if (i == editing) b.BorderBrush = Theme.Accent;
-            b.MouseEnter += (s, e) => act.Opacity = 1; b.MouseLeave += (s, e) => act.Opacity = 0;
-            Draggable(b, i, () => StashData(i), DragDropEffects.Copy | DragDropEffects.Link, () => CopyStash(i));
+            b.MouseEnter += (s, e) => act.Opacity = 1; b.MouseLeave += (s, e) => { if (!choosing) act.Opacity = 0; };
+            Draggable(b, i, () => StashData(i), DragDropEffects.Copy | DragDropEffects.Link, () =>
+            {
+                // The picture itself opens large, everything around it copies. (Asked by place: the card has just held the mouse.)
+                if (large != null && large.Source != null && new Rect(large.RenderSize).Contains(Mouse.GetPosition(large))) Dispatcher.BeginInvoke(new Action(() => ViewPicture(i.File))); else CopyStash(i);
+            });
 
             var m = Menu();
+            if (large != null) m.Items.Add(Ui.Item("放大查看", () => ViewPicture(i.File)));
             m.Items.Add(Ui.Item("复制", () => CopyStash(i)));
             if (i.Text != null) m.Items.Add(Ui.Item("编辑", () => Edit(i)));
             if (link || i.File != null) m.Items.Add(Ui.Item("打开", open));
             if (i.File != null) m.Items.Add(Ui.Item("打开所在位置", () => Reveal(i.File)));
             if (i.Text != null) m.Items.Add(Ui.Item(stashFull == i ? "收起全文" : "显示全文", () => { stashFull = stashFull == i ? null : i; Stay(); ShowStash(); }));
-            m.Items.Add(Ui.Item(i.Mark ? "取消标记" : "标记", () => { i.Mark = !i.Mark; StashStore.Save(); timeline.InvalidateVisual(); Stay(); ShowStash(); }));
+            m.Items.Add(Ui.Item(i.Mark ? "取消书签" : "加书签", () => { i.Mark = !i.Mark; StashStore.Save(); timeline.InvalidateVisual(); Stay(); ShowStash(); }));
             foreach (var x in StashStore.Chats.Where(x => x != StashStore.Chat)) { var c = x; m.Items.Add(Ui.Item("移到「" + c.Name + "」", () => MoveStash(i, c))); }
             m.Items.Add(Ui.Item("删除", () => { StashStore.Remove(i); Stay(); ShowStash(); }));
             b.ContextMenu = m;
             return b;
         }
+
+        static readonly Dictionary<string, double> picHeights = new Dictionary<string, double>();
+        double PicHeight(string f)
+        {
+            double h; string key = K + "|" + f; if (picHeights.TryGetValue(key, out h)) return h;
+            h = 40;
+            try
+            {
+                using (var s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    var p = BitmapFrame.Create(s, BitmapCreateOptions.DelayCreation | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.None);
+                    double w = p.PixelWidth, t = p.PixelHeight, box = (int)(300 * K), fit = Math.Min(1, box / Math.Max(w, t)); w *= fit; t *= fit; // what Windows makes of it, one unit per pixel
+                    h = Math.Max(40, Math.Floor(t * Math.Min(1, Math.Min(290 / w, 190 / t))) - 1);
+                }
+            }
+            catch (Exception) { } // some other kind of picture: it takes its room when it comes
+            return picHeights[key] = h;
+        }
+        // The last pictures stay in memory, so that they are there when the panel comes out again.
+        static IEnumerable<string> LastPictures() { return StashStore.Items.Where(i => i.File != null && StashStore.IsPicture(i.File)).Reverse().Take(3).Select(i => i.File); }
 
         static string StashTime(DateTime t)
         {

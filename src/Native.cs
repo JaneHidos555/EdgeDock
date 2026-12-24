@@ -126,6 +126,15 @@ namespace EdgeDock
             AttachThreadInput(me, other, false);
         }
 
+        // As its own button would do it. Some programs draw their frame themselves and do not listen to that.
+        public static async void Minimize(IntPtr h)
+        {
+            PostMessage(h, 0x112, new IntPtr(0xF020), IntPtr.Zero);
+            await System.Threading.Tasks.Task.Delay(300);
+            if (IsWindow(h) && IsWindowVisible(h) && !IsIconic(h) && GetForegroundWindow() == h) ShowWindowAsync(h, 6);
+        }
+        [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h, int c);
+
         [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
 
         [DllImport("user32.dll", EntryPoint = "WindowFromPoint")] static extern IntPtr WindowAt(POINT p);
@@ -245,10 +254,10 @@ namespace EdgeDock
         }
 
         // Forget the large thumbnails; the small icons stay so the panel opens complete.
-        public static void Trim()
+        public static void Trim(string[] keep = null)
         {
             ImageSource s;
-            foreach (string k in cache.Keys) if (!k.StartsWith("s")) cache.TryRemove(k, out s);
+            foreach (string k in cache.Keys) if (!k.StartsWith("s") && !(keep != null && k.StartsWith("k") && keep.Any(f => k.Contains("|" + f + "|")))) cache.TryRemove(k, out s);
         }
 
         // Nothing but black, whatever the opacity says.

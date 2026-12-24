@@ -64,6 +64,7 @@ namespace EdgeDock
         readonly Dictionary<string, string> names = new Dictionary<string, string>();
         readonly uint myPid = (uint)Process.GetCurrentProcess().Id;
         IntPtr lastFg;
+        public IntPtr Front { get { return lastFg; } }
 
         public void Start()
         {
@@ -115,6 +116,7 @@ namespace EdgeDock
         {
             IntPtr fg = Native.GetForegroundWindow();
             if (wins.Any(w => w.H == fg)) lastFg = fg;
+            else if (lastFg != IntPtr.Zero && Native.IsIconic(lastFg)) lastFg = IntPtr.Zero; // put away, and nothing else came to the front
             var s = new Snapshot();
             foreach (var w in wins)
             {

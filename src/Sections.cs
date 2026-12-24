@@ -255,9 +255,25 @@ namespace EdgeDock
             }
             b.Padding = new Thickness(8, 7, 8, 8);
             if (r.Peek != IntPtr.Zero && !Store.C.NoPeek) Peekable(b, r); else Ui.Tip(b, r.Title, PlacementMode.Right);
-            Draggable(b, new RowDrag { From = sec, Row = r }, () => new DataObject(RowFormat, "1"), DragDropEffects.Move, () => { r.Open(); Leave(); });
+            Draggable(b, new RowDrag { From = sec, Row = r }, () => new DataObject(RowFormat, "1"), DragDropEffects.Move, () => { Shrink.To(r.Peek, b); if (!PutAway(r.Peek, r.Shot, r.Active)) r.Open(); Leave(); });
             b.ContextMenu = RowMenu(sec, r);
             sections.Children.Add(Slab(b, new Place { Sec = sec, Index = index }, first, last));
+        }
+
+        // Like the taskbar: one click shows a window, the next one puts it away. The list may be a moment old, so for the pages of a
+        // browser the last click here counts more than what the list says. Returns true when there is nothing left to open.
+        string lastRow; DateTime lastRowAt;
+        bool PutAway(IntPtr h, string row, bool active)
+        {
+            if (h == IntPtr.Zero) return false;
+            double ago = (DateTime.UtcNow - lastRowAt).TotalMilliseconds; bool same = lastRow == row;
+            if (same && ago < 300) return true; // a double click is meant as one
+            bool tab = row != null && row.StartsWith("t"), mine = lastRow != null && lastRow.StartsWith("t" + h + "|") && ago < 3000;
+            lastRow = row; lastRowAt = DateTime.UtcNow;
+            IntPtr front = Native.GetForegroundWindow();
+            if (front == hwnd) front = scanner.Front; // the panel itself is being typed in
+            if (front != h || Native.IsIconic(h) || !Native.IsWindowEnabled(h) || tab && !(mine ? same : active)) return false;
+            Native.Minimize(h); scanner.Wake(); return true;
         }
 
         // What the X of a row does, or null when it has none. Files are never deleted.

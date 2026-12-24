@@ -9,7 +9,7 @@ using WF = System.Windows.Forms;
 // The program is called Portside. Its file, assembly and repository keep the first name, EdgeDock: every version so far looks for these when it updates.
 [assembly: AssemblyTitle("Portside")]
 [assembly: AssemblyProduct("Portside")]
-[assembly: AssemblyVersion("1.6.7.0")]
+[assembly: AssemblyVersion("1.7.6.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")] // turns on scaling per screen
 
 namespace EdgeDock
@@ -89,6 +89,7 @@ namespace EdgeDock
             app.Exit += (s, e) => { tray.Dispose(); Taskbar.Restore(); Saver.Restore(); };
             SystemEvents.PowerModeChanged += (s, e) => { if (e.Mode == PowerModes.StatusChange && WF.SystemInformation.PowerStatus.PowerLineStatus == WF.PowerLineStatus.Online) app.Dispatcher.BeginInvoke(new Action(Saver.Restore)); };
             if (Store.C.HideTaskbar) Taskbar.Apply();
+            Shrink.Start();
             if (!Store.C.Hidden.Contains("tray")) Tray.Set(true);
 
             ThreadPool.RegisterWaitForSingleObject(signal, (s, t) => app.Dispatcher.BeginInvoke(new Action(panel.Summon)), null, -1, false);

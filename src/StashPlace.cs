@@ -25,7 +25,7 @@ namespace EdgeDock
             foreach (string f in own) try { size += new FileInfo(f).Length; } catch (IOException) { }
             Line(g, "现在有 " + n + " 条", Ui.Text(Amount(size), 13, Theme.Text, true), "截图、粘贴的图片会存一份在电脑上。拖进来的文件只记住位置，不会再占一份空间。");
             Choice(g, "自动清理", new[] { "不清理", "30 天", "90 天", "1 年" }, Math.Max(0, Array.IndexOf(StashAges, c.StashDays)), i => SetStashDays(StashAges[i]));
-            var why = Note("只清理超过这个时间的内容，加了标记的会留下。拖进来的原文件不会被删。"); why.Margin = new Thickness(9, 0, 9, 9); g.Children.Add(why);
+            var why = Note("只清理超过这个时间的内容，加了书签或打了 ✕ 的会留下。拖进来的原文件不会被删。"); why.Margin = new Thickness(9, 0, 9, 9); g.Children.Add(why);
 
             Heading(p, "存放位置");
             g = Group(p);
@@ -48,7 +48,7 @@ namespace EdgeDock
             Held(() =>
             {
                 int n = StashStore.Old(days).Count;
-                if (n > 0 && !Ui.Sure("清理 " + n + " 条旧内容？", "超过 " + days + " 天、没有标记的内容现在就会删除，找不回来。以后到时间的也会自动清理。\n拖进来的原文件不受影响。", "清理")) return;
+                if (n > 0 && !Ui.Sure("清理 " + n + " 条旧内容？", "超过 " + days + " 天、没加书签也没打 ✕ 的内容现在就会删除，找不回来。以后到时间的也会自动清理。\n拖进来的原文件不受影响。", "清理")) return;
                 Store.C.StashDays = days; Store.Save(); swept = DateTime.MinValue; SweepStash();
             });
             ShowSettings();
@@ -104,7 +104,7 @@ namespace EdgeDock
         {
             if (days <= 0) return new List<StashItem>();
             long before = DateTime.Now.AddDays(-days).Ticks;
-            return Chats.SelectMany(c => c.Items).Where(i => !i.Mark && i.Ticks > 0 && i.Ticks < before).ToList();
+            return Chats.SelectMany(c => c.Items).Where(i => !i.Mark && (i.Signs == null || !i.Signs.Contains(Emoji.Open)) && i.Ticks > 0 && i.Ticks < before).ToList();
         }
 
         // Deletes a file only when it is our own copy and nothing else refers to it.

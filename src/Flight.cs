@@ -39,6 +39,7 @@ namespace EdgeDock
             public int[] Pic; public int Wide; // the picture it is cut from
             public int Sx, Sy, W, H, X, Y; // where in there, how large, and where in the frame
             public double Dx, Dy, Wait; public bool Out;
+            public bool Sum; // old and new add up: what one loses the other gains, so that nothing gets paler in between
         }
 
         [StructLayout(LayoutKind.Sequential)] struct SIZE { public int W, H; }
@@ -77,6 +78,22 @@ namespace EdgeDock
             up.WaitOne(200); // its first picture is on the screen, so that the real thing may go
         }
 
+        // Only puts the pieces together; no window and no clock of its own.
+        public Flight(int w, int h, Coil coil, Coil light, IEnumerable<Piece> pieces) { this.w = w; this.h = h; this.coil = coil; this.light = light; this.pieces = pieces.ToArray(); }
+        public void Draw(int[] d, double time, bool last) { Mix(d, time, last); }
+        public double Ends { get { return pieces.Max(p => p.Out ? light.Rests(0.012) : p.Wait + Math.Max(light.Rests(0.012), coil.Rests(0.25 / Math.Max(1, Math.Abs(p.Dx) + Math.Abs(p.Dy))))); } }
+
+        // What it shows at this moment, for the next one to go on from. It stands still from here on.
+        public int[] Shown(out int x, out int y, out int wide, out int high)
+        {
+            still = true; x = left; y = top; wide = w; high = h;
+            lock (drawing) lock (life)
+            {
+                if (window == IntPtr.Zero || clear) return null;
+                var s = Take(w * h); Marshal.Copy(sheet, s, 0, s.Length); return s;
+            }
+        }
+        readonly object drawing = new object();
         public Pose Now { get { lock (gate) return now; } }
         public Pose Hold() { still = true; return Now; } // stays where it is until it is stopped
         public void Raise() { raise = true; } // the real panel has just been put on top
@@ -180,7 +197,8 @@ namespace EdgeDock
                     // A picture that comes late does not make the movement leap: it goes on from where it was.
                     double at0 = clock.Elapsed.TotalSeconds; lost += Math.Max(0, at0 - last0 - 0.034); last0 = at0;
                     t = Math.Min(end, at0 - lost + 0.012); // what the next refresh will show
-                    show(t); Frame(); Frames++;
+                    lock (drawing) if (!still) show(t);
+                    Frame(); Frames++;
                     double ms = clock.Elapsed.TotalMilliseconds; Worst = Math.Max(Worst, ms - before); before = ms;
                 }
                 Took = clock.Elapsed.TotalMilliseconds;
@@ -208,7 +226,7 @@ namespace EdgeDock
             }
             return new int[n]; // whoever takes one fills all of it
         }
-        static void Give(int[] s) { if (s != null) lock (sheets) { sheets.Add(s); if (sheets.Count > 6) sheets.RemoveAt(0); } }
+        public static void Give(int[] s) { if (s != null) lock (sheets) { sheets.Add(s); if (sheets.Count > 6) sheets.RemoveAt(0); } }
         public static void Forget() { lock (sheets) sheets.Clear(); }
 
         // Until the screen has shown what was given to it.
@@ -270,6 +288,12 @@ namespace EdgeDock
                         else c = (uint)p.Pic[s + x];
                         if (c == 0) continue;
                         if (a < 256) c = (((c & 0xFF00FF) * a >> 8) & 0xFF00FF) | ((c >> 8 & 0xFF00FF) * a & 0xFF00FF00);
+                        if (p.Sum)
+                        {
+                            uint b0 = (uint)d[o + x]; if (b0 == 0) { d[o + x] = (int)c; continue; }
+                            uint m = (b0 & 0xFF00FF) + (c & 0xFF00FF), g = (b0 >> 8 & 0xFF00FF) + (c >> 8 & 0xFF00FF), m1 = m & 0x1000100, g1 = g & 0x1000100;
+                            d[o + x] = (int)((m | m1 - (m1 >> 8)) & 0xFF00FF | ((g | g1 - (g1 >> 8)) & 0xFF00FF) << 8); continue;
+                        }
                         uint k = 256 - (c >> 24) - (c >> 31); // 255 counts as all of it
                         if (k > 0) { uint b = (uint)d[o + x]; c += (((b & 0xFF00FF) * k >> 8) & 0xFF00FF) | ((b >> 8 & 0xFF00FF) * k & 0xFF00FF00); }
                         d[o + x] = (int)c;

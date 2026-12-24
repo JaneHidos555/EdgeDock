@@ -90,7 +90,8 @@ namespace EdgeDock
 #if WIN7
         public static Task<bool> SetRadio(RadioKind kind, bool on) { return Task.FromResult(false); }
 #else
-        public static async Task<bool> SetRadio(RadioKind kind, bool on)
+        public static Task<bool> SetRadio(RadioKind kind, bool on) { return Task.Run(() => TurnRadio(kind, on)); }
+        static async Task<bool> TurnRadio(RadioKind kind, bool on)
         {
             try
             {

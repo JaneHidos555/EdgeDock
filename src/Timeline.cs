@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
@@ -16,6 +16,7 @@ namespace EdgeDock
         public Action<int, double> Hover;     // entry and its height on the axis, -1 when the mouse has left
         public Action<int> Pick;
         int over = -1;
+        static readonly Brush Red = Frozen(Color.FromRgb(0xD8, 0x55, 0x4C)); static Brush Frozen(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
 
         public Timeline() { Width = Column; Cursor = Cursors.Hand; }
 
@@ -51,13 +52,14 @@ namespace EdgeDock
             for (int i = 0; i < Items.Count; i++)
             {
                 bool mark = Items[i].Mark;
-                double w = mark ? 12 : 7;
+                bool open = Items[i].Signs != null && Items[i].Signs.Contains(Emoji.Open), done = Items[i].Signs != null && Items[i].Signs.Contains(Emoji.Done);
+                double w = mark || open ? 12 : done ? 4 : 7;
                 if (over >= 0)
                 {
                     double far = Math.Abs(i - over) * Math.Max(step, 3) / 10; // tightly packed ticks share the bulge
                     w = Math.Max(w, 7 + 17 * Math.Exp(-far * far / 3.2));
                 }
-                Brush b = i == over ? Theme.Text : mark ? Theme.Accent : i >= First && i <= Last ? Theme.Sub : Theme.Track;
+                Brush b = i == over ? Theme.Text : open ? Red : mark ? Theme.Accent : i >= First && i <= Last ? Theme.Sub : Theme.Track;
                 d.DrawRectangle(b, null, new Rect(Column - Right - w, At(i) - thick / 2, w, thick));
             }
         }

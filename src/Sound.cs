@@ -33,7 +33,7 @@ namespace EdgeDock
         [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         interface ICollected { void GetCount(out int n); void Item(int i, out IDevice d); }
         [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IDevice { [PreserveSig] int Activate(ref Guid iid, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); void OpenPropertyStore(int mode, out IStore s); void GetId([MarshalAs(UnmanagedType.LPWStr)] out string id); }
+        interface IDevice { [PreserveSig] int Activate(ref Guid iid, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); void OpenPropertyStore(int mode, out IStore s); void GetId([MarshalAs(UnmanagedType.LPWStr)] out string id); void GetState(out int s); }
         [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         interface IStore { void GetCount(out int n); void GetAt(int i, out KEY k); [PreserveSig] int GetValue(ref KEY k, out VALUE v); }
         [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -196,7 +196,7 @@ namespace EdgeDock
         // (the way of Atrium, github.com/wynter-yaxley/atrium-desktop, MIT). With act null it only tells whether there is one.
         public static bool Headset(Guid container, bool? act)
         {
-            bool any = false;
+            bool any = false; var ask = new List<IKsControl>();
             With(e =>
             {
                 var done = new HashSet<string>();
@@ -207,12 +207,32 @@ namespace EdgeDock
                     if (t == null || t.GetConnector(0, out c) != 0 || c.GetDeviceIdConnectedTo(out id) != 0 || id == null) continue;
                     if (id.IndexOf("BTH", StringComparison.OrdinalIgnoreCase) < 0 || !done.Add(id)) continue;
                     if (act == null) { any = true; continue; }
-                    IDevice filter; e.GetDevice(id, out filter); var ks = Part<IKsControl>(filter); if (ks == null) continue;
-                    var p = new PROPERTY { Set = new Guid("7fa06c40-b8f6-4c7e-8556-e8c33a12e54d"), Id = act.Value ? 0 : 1, Flags = 1 }; int n;
-                    any |= ks.KsProperty(ref p, Marshal.SizeOf(typeof(PROPERTY)), IntPtr.Zero, 0, out n) >= 0;
+                    IDevice filter; e.GetDevice(id, out filter); var ks = Part<IKsControl>(filter); if (ks != null) ask.Add(ks);
                 }
             });
+            // Connecting may take seconds. Everything else about sound can be asked meanwhile.
+            foreach (var ks in ask)
+            {
+                    var p = new PROPERTY { Set = new Guid("7fa06c40-b8f6-4c7e-8556-e8c33a12e54d"), Id = act.Value ? 0 : 1, Flags = 1 }; int n;
+                    any |= ks.KsProperty(ref p, Marshal.SizeOf(typeof(PROPERTY)), IntPtr.Zero, 0, out n) >= 0;
+            }
             return any;
+        }
+
+        // Which headsets can be heard right now. The radio link says little: it stays for a while after the sound has gone, and it is
+        // there before the sound comes.
+        public static Dictionary<Guid, bool> Live()
+        {
+            var r = new Dictionary<Guid, bool>();
+            With(e =>
+            {
+                foreach (var d in All(e, 2, 1 | 8))
+                {
+                    var box = Value(d, ContainerKey) as Guid?; if (box == null) continue;
+                    int s; d.GetState(out s); bool on; r.TryGetValue(box.Value, out on); r[box.Value] = on || s == 1;
+                }
+            });
+            return r;
         }
     }
 }
