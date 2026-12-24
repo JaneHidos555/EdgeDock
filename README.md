@@ -1,12 +1,28 @@
 https://github.com/user-attachments/assets/231b711f-3982-4fce-85de-90245630b6de
 
-# EdgeDock
-
-一款 Windows 贴边工具。把文件、常用网站和应用入口收在屏幕边缘，需要时呼出。
+<div align="center">
+  <h1>EdgeDock</h1>
+  <p>把常用应用、网站和文件收在 Windows 屏幕边缘。滑出面板，切换窗口、暂存剪贴板内容，或随手调节音量和亮度。</p>
+  <p>
+    <a href="https://github.com/user-attachments/assets/231b711f-3982-4fce-85de-90245630b6de">观看演示</a> ·
+    <a href="https://github.com/JaneHidos555/EdgeDock/releases/latest">下载 Release</a> ·
+    <a href="https://github.com/JaneHidos555/EdgeDock/issues">反馈 Issue</a> ·
+    <a href="src/codes/group.png">用户交流群</a> ·
+    <a href="README.en.md">English</a> · 中文
+  </p>
+  <p><a href="SIGNING.md">代码签名说明 / Code signing</a></p>
+  <p>
+  <a href="https://github.com/JaneHidos555/EdgeDock/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/JaneHidos555/EdgeDock?label=version&amp;color=0078d4"></a>
+  <a href="https://github.com/JaneHidos555/EdgeDock/releases/latest"><img alt="Windows x64" src="https://img.shields.io/badge/platform-Windows%20x64-0078d4"></a>
+  <a href="src"><img alt="C#" src="https://img.shields.io/badge/language-C%23-6f42c1"></a>
+  <a href="build.ps1"><img alt=".NET Framework 4.8" src="https://img.shields.io/badge/.NET%20Framework-4.8-512bd4"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-16865c"></a>
+  </p>
+</div>
 
 ## 下载与运行
 
-从 [Releases](https://github.com/JaneHidos555/EdgeDock/releases) 下载 Windows 10 / 11 64 位便携版（文件名带 `windows7` 的是 Windows 7 SP1 版），完整解压到有写入权限的文件夹，再双击 `EdgeDock.exe`。程序需要 .NET Framework 4.8。
+从 [Releases](https://github.com/JaneHidos555/EdgeDock/releases/latest) 下载 Windows 10 / 11 64 位便携版（文件名带 `windows7` 的是 Windows 7 SP1 版），完整解压到有写入权限的文件夹，再双击 `EdgeDock.exe`。程序需要 .NET Framework 4.8。
 
 ## 常用功能
 
@@ -17,6 +33,8 @@ https://github.com/user-attachments/assets/231b711f-3982-4fce-85de-90245630b6de
 - **多选文件**。打开文件夹后，在空白处拖框，或用 Ctrl、Shift 点选。
 - **过渡动画**。滑动、淡入、缩放、回弹、上浮五种样式，快慢可调，也可以关闭。
 - **自动更新**。从本仓库的 Releases 检查和下载新版本，可以在「关于」页关闭。
+- **窗口预览**。将鼠标停在应用图标上，点击预览切换窗口。
+- **控制中心**。切换播放设备、调整应用音量，或用滚轮调节亮度。
 - **用户交流群**。在「关于」页打开群二维码。
 
 ## 从源码构建
