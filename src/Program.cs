@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Net;
 using System.Reflection;
 using System.Threading;
@@ -6,8 +6,10 @@ using System.Windows;
 using Microsoft.Win32;
 using WF = System.Windows.Forms;
 
-[assembly: AssemblyTitle("EdgeDock")]
-[assembly: AssemblyVersion("1.6.5.0")]
+// The program is called Portside. Its file, assembly and repository keep the first name, EdgeDock: every version so far looks for these when it updates.
+[assembly: AssemblyTitle("Portside")]
+[assembly: AssemblyProduct("Portside")]
+[assembly: AssemblyVersion("1.6.7.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")] // turns on scaling per screen
 
 namespace EdgeDock
@@ -41,11 +43,11 @@ namespace EdgeDock
             object v = Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full", "Release", 0);
             if (!(v is int) || (int)v < 394802)
             {
-                WF.MessageBox.Show("这台电脑的 .NET Framework 太旧，EdgeDock 打不开。\n\n请先到微软官网下载安装 .NET Framework 4.8，再打开 EdgeDock。\n（Windows 7 需要先装好 SP1）", "EdgeDock");
+                WF.MessageBox.Show("这台电脑的 .NET Framework 太旧，Portside 打不开。\n\n请先到微软官网下载安装 .NET Framework 4.8，再打开 Portside。\n（Windows 7 需要先装好 SP1）", "Portside");
                 return;
             }
             try { Start(); }
-            catch (Exception e) { Util.Log(e); WF.MessageBox.Show("EdgeDock 没能启动：\n" + e.Message + "\n\n请把 data 文件夹里的 error.log 发给给你软件的人。", "EdgeDock"); }
+            catch (Exception e) { Util.Log(e); WF.MessageBox.Show("Portside 没能启动：\n" + e.Message + "\n\n请把 data 文件夹里的 error.log 发给给你软件的人。", "Portside"); }
         }
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
@@ -81,7 +83,7 @@ namespace EdgeDock
             var tray = new WF.NotifyIcon
             {
                 Icon = System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location),
-                Text = "EdgeDock：鼠标碰屏幕左边缘唤出", ContextMenuStrip = menu, Visible = true
+                Text = "Portside：鼠标碰屏幕左边缘唤出", ContextMenuStrip = menu, Visible = true
             };
             tray.MouseClick += (s, e) => { if (e.Button == WF.MouseButtons.Left) panel.Summon(); };
             app.Exit += (s, e) => { tray.Dispose(); Taskbar.Restore(); Saver.Restore(); };

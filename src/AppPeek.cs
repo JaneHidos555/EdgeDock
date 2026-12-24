@@ -102,7 +102,7 @@ namespace EdgeDock
             tile.ToolTip = null; // the pictures carry the names
             tile.MouseEnter += (s, e) => AimPeek(tile, null, run);
             tile.MouseLeave += (s, e) => { if (peekRow != tile) return; peekRow = null; LaterEndPeek(); };
-            tile.PreviewMouseDown += (s, e) => EndPeek();
+            tile.PreviewMouseDown += (s, e) => { EndPeek(); Native.GetCursorPos(out clicked); };
         }
 
         List<Row> WindowsOf(RunningApp run)

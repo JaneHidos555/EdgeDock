@@ -1,4 +1,5 @@
-using System;
+﻿using System;
+using System.Text.RegularExpressions;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
@@ -179,11 +180,12 @@ namespace EdgeDock
         }
 
         // How much of the picture's side is really filled.
+        // (Windows puts a very faint frame round small old pictures; it does not count.)
         static double Span(BitmapSource s)
         {
             int w = s.PixelWidth, h = s.PixelHeight, l = w, r = -1, t = h, u = -1;
             var a = new byte[w * h * 4]; s.CopyPixels(a, w * 4, 0);
-            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) if (a[(y * w + x) * 4 + 3] > 40) { l = Math.Min(l, x); r = Math.Max(r, x); t = Math.Min(t, y); u = y; }
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) if (a[(y * w + x) * 4 + 3] > 70) { l = Math.Min(l, x); r = Math.Max(r, x); t = Math.Min(t, y); u = y; }
             return r < 0 ? 1 : Math.Max((r - l + 1.0) / w, (u - t + 1.0) / h);
         }
         // Windows itself makes odd sizes such as 28 pixels badly: thin lines run together. So a large one is fetched and every
@@ -194,7 +196,18 @@ namespace EdgeDock
             var s = Extract(path, Math.Max(big, px)) as BitmapSource;
             if (s == null || px >= big) return s;
             var own = Extract(path, px) as BitmapSource; // a program with only a small picture gets it lost in a large empty one
-            if (own != null && Span(s) < Span(own) * 0.88) return own;
+            if (Math.Max(s.PixelWidth, s.PixelHeight) < big) return own ?? s; // it came smaller than asked for
+            double full = Span(s), mine = own == null ? 0 : Span(own);
+            int inner = (int)Math.Ceiling(full * s.PixelWidth) + 2;
+            if (full < 0.7 && s.PixelWidth == big && s.PixelHeight == big && inner >= px * 0.75 && inner > mine * px * 1.15 && Regex.IsMatch(path, @"^shell:AppsFolder|\.(lnk|exe)$", RegexOptions.IgnoreCase))
+            {
+                // An old picture of 48 pixels in the middle of a large empty one: only the middle is taken.
+                if (inner < px) inner = px;
+                s = new CroppedBitmap(s, new System.Windows.Int32Rect((big - inner) / 2, (big - inner) / 2, inner, inner)); s.Freeze();
+                if (inner == px) return s;
+                big = inner;
+            }
+            else if (own != null && full < mine * 0.88) return own;
             int w = s.PixelWidth, h = s.PixelHeight, W = Math.Max(1, (int)Math.Round((double)w * px / big)), H = Math.Max(1, (int)Math.Round((double)h * px / big));
             if (W >= w || H >= h) return s;
             var a = new byte[w * h * 4]; s.CopyPixels(a, w * 4, 0);
@@ -240,6 +253,16 @@ namespace EdgeDock
 
         // Nothing but black, whatever the opacity says.
         static readonly string Plain = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "rundll32.exe"); // has the picture Windows uses for any program
+        static readonly System.Collections.Concurrent.ConcurrentDictionary<int, byte[]> usual = new System.Collections.Concurrent.ConcurrentDictionary<int, byte[]>();
+        static byte[] Bytes(BitmapSource s) { var b = new byte[s.PixelWidth * s.PixelHeight * 4]; s.CopyPixels(b, s.PixelWidth * 4, 0); return b; }
+        // The picture Windows gives a program that has none.
+        static bool Usual(BitmapSource s, int px)
+        {
+            var b = usual.GetOrAdd(px, n => { var p = Extract(Plain, n, 4) as BitmapSource; return p == null ? new byte[0] : Bytes(p); });
+            var a = Bytes(s); if (a.Length != b.Length || a.Length == 0) return false;
+            long d = 0; for (int i = 0; i < a.Length; i++) d += Math.Abs(a[i] - b[i]);
+            return d < a.Length * 3L;
+        }
         static bool Blank(byte[] b)
         {
             for (int i = 0; i < b.Length; i += 4) if (b[i] != 0 || b[i + 1] != 0 || b[i + 2] != 0) return false;
@@ -272,6 +295,12 @@ namespace EdgeDock
 
         static ImageSource Extract(string path, int px, int how = 0)
         {
+            // Without this, what comes with Windows has a small picture with a wide empty rim.
+            if (how == 0 && path.StartsWith("shell:AppsFolder", StringComparison.OrdinalIgnoreCase))
+            {
+                var whole = Extract(path, px, 4) as BitmapSource;
+                if (whole != null && !Usual(whole, px)) return whole; // for a few, only the other way knows the picture
+            }
             object o;
             try { o = Native.SHCreateItemFromParsingName(path, IntPtr.Zero, typeof(Native.IShellItemImageFactory).GUID); }
             catch (Exception) { return null; } // the file is gone

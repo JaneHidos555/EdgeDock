@@ -84,11 +84,13 @@ namespace EdgeDock
         // picture of the screen: together they would be too dark for a moment, and without either there would be a hole.
         // It has been there all the time, too faint to be seen, so that a change of its opacity is enough: that is the quickest of all.
         // With sure it returns when the picture can really be seen, so that what it stands for can be taken away without a hole.
-        public void Begin(bool sure = false)
+        // Without run it stands still until Fly, so that no time is lost while the real thing is being taken away.
+        public void Begin(bool sure = false, bool run = true)
         {
             if (!begun) { begun = true; Shine(from.Alpha); if (sure) Frame(); }
-            go.Set();
+            if (run) Fly();
         }
+        public void Fly() { go.Set(); }
         bool begun;
         // Against a window that is drawn anew its picture is taken away instead (Clear before the drawing, so that nothing is left to do
         // but hand it over): Windows shows both kinds of change after the same time only when they are of the same kind.
@@ -171,10 +173,13 @@ namespace EdgeDock
                 show(0); if (from.Alpha > 0 && !waits) Frame(); up.Set(); // nothing to wait for while nothing can be seen
                 if (waits) go.WaitOne(1500);
                 var clock = System.Diagnostics.Stopwatch.StartNew();
+                double lost = 0, last0 = 0;
                 for (double t = 0; t < end && !stop; )
                 {
                     if (still) { Frame(); continue; }
-                    t = Math.Min(end, clock.Elapsed.TotalSeconds + 0.012); // what the next refresh will show
+                    // A picture that comes late does not make the movement leap: it goes on from where it was.
+                    double at0 = clock.Elapsed.TotalSeconds; lost += Math.Max(0, at0 - last0 - 0.034); last0 = at0;
+                    t = Math.Min(end, at0 - lost + 0.012); // what the next refresh will show
                     show(t); Frame(); Frames++;
                     double ms = clock.Elapsed.TotalMilliseconds; Worst = Math.Max(Worst, ms - before); before = ms;
                 }

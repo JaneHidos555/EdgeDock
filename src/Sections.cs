@@ -297,7 +297,7 @@ namespace EdgeDock
             if (!Native.IsWindow(h)) return;
             if (!Native.PostMessage(h, 0x112, new IntPtr(0xF060), IntPtr.Zero))
             {
-                Held(() => Ui.Say("Windows 不允许 EdgeDock 关闭「" + r.Title + "」，它多半是以管理员身份运行的，请到窗口里关闭。"));
+                Held(() => Ui.Say("Windows 不允许 Portside 关闭「" + r.Title + "」，它多半是以管理员身份运行的，请到窗口里关闭。"));
                 return;
             }
             for (int i = 0; i < 10; i++)

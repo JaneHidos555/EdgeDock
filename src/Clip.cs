@@ -39,7 +39,38 @@ namespace EdgeDock
         }
 
         public static Task<bool> SetText(IntPtr owner, string s) { return Task.Run(() => Guard(() => Put(owner, TextData(s)))); }
-        public static Task<bool> SetFiles(IntPtr owner, string[] files) { return Task.Run(() => Guard(() => Put(owner, new Dictionary<uint, byte[]> { { Files, FileData(files) } }))); }
+        // Explorer reads from "Preferred DropEffect" whether the files were copied or cut.
+        static uint Wish { get { return RegisterClipboardFormat("Preferred DropEffect"); } }
+        public static Task<bool> SetFiles(IntPtr owner, string[] files, bool cut = false) { return Task.Run(() => Guard(() => Put(owner, new Dictionary<uint, byte[]> { { Files, FileData(files) }, { Wish, BitConverter.GetBytes(cut ? 2 : 5) } }))); }
+
+        public class Taken { public string[] Files = new string[0]; public bool Cut; public uint Number; }
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern uint DragQueryFile(IntPtr drop, uint i, StringBuilder s, uint n);
+        [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
+
+        // Null when the clipboard could not be read.
+        public static Task<Taken> GetFiles(IntPtr owner)
+        {
+            return Task.Run(() =>
+            {
+                if (!Open(owner)) return null;
+                try
+                {
+                    var t = new Taken { Number = GetClipboardSequenceNumber() }; IntPtr h = GetClipboardData(Files);
+                    if (h == IntPtr.Zero) return t;
+                    t.Files = new string[DragQueryFile(h, 0xFFFFFFFF, null, 0)];
+                    for (uint i = 0; i < t.Files.Length; i++) { uint n = DragQueryFile(h, i, null, 0) + 1; var s = new StringBuilder((int)n); DragQueryFile(h, i, s, n); t.Files[i] = s.ToString(); }
+                    IntPtr w = GetClipboardData(Wish), p = w == IntPtr.Zero ? w : GlobalLock(w);
+                    if (p != IntPtr.Zero) { t.Cut = (Marshal.ReadInt32(p) & 3) == 2; GlobalUnlock(w); }
+                    return t;
+                }
+                finally { CloseClipboard(); }
+            });
+        }
+        // Only if nothing else was put in since.
+        public static Task Clear(IntPtr owner, uint number)
+        {
+            return Task.Run(() => { if (!Open(owner)) return; try { if (GetClipboardSequenceNumber() == number) EmptyClipboard(); } finally { CloseClipboard(); } });
+        }
 
         // A picture goes in as a picture, so it can be pasted into chats and documents; anything else as a file.
         public static Task<bool> SetFile(IntPtr owner, string file, bool picture)

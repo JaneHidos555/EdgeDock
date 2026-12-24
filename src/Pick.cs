@@ -43,13 +43,7 @@ namespace EdgeDock
         }
         void ClearPicks() { if (picked.Count == 0) return; picked.Clear(); pickAnchor = null; ShowPicks(); }
 
-        async void CopyPicks()
-        {
-            var files = Picked.Where(Exists).ToArray();
-            if (files.Length == 0) return;
-            bool ok = await ClipData.SetFiles(hwnd, files);
-            ShowPicks(ok ? "已复制 " + files.Length + " 个" : "剪贴板被占用，再试一次");
-        }
+        void CopyPicks() { CopyFiles(Picked, false); }
         void StashPicks()
         {
             var files = Picked.Where(Exists).ToArray();
@@ -61,6 +55,7 @@ namespace EdgeDock
         {
             var m = Menu(); var it = flyItem;
             m.Items.Add(Ui.Item("复制 " + picked.Count + " 个", CopyPicks));
+            if (Here != null) m.Items.Add(Ui.Item("剪切 " + picked.Count + " 个", () => CopyFiles(Picked, true)));
             m.Items.Add(Ui.Item("存入暂存", StashPicks));
             if (it.IsGroup && flyDir == null) m.Items.Add(Ui.Item("从分组移除（不删除文件）", () => { it.Items.RemoveAll(picked.Contains); picked.Clear(); SaveShelf(); }));
             else m.Items.Add(Ui.Item("放到文件架", () => { AddFiles(Picked, int.MaxValue); SaveShelf(); }));
@@ -88,7 +83,7 @@ namespace EdgeDock
             var fill = Theme.Accent.CloneCurrentValue(); fill.Opacity = 0.16;
             var frame = new Border { BorderBrush = Theme.Accent, BorderThickness = new Thickness(1), Background = fill, CornerRadius = new CornerRadius(3), Visibility = Visibility.Collapsed };
             var top = new Canvas { IsHitTestVisible = false }; top.Children.Add(frame);
-            host.Children.Add(sv); host.Children.Add(top);
+            host.Children.Add(sv); host.Children.Add(top); host.Children.Add(NoteView()); host.ContextMenu = PageMenu();
 
             bool down = false, drawing = false; string pressed = null; Point start = new Point(), at = new Point();
             bool ctrl = false, shift = false; HashSet<string> before = null;
@@ -145,6 +140,7 @@ namespace EdgeDock
                 if (!down) return;
                 e.Handled = true; bool drew = drawing;
                 host.ReleaseMouseCapture();
+                if (drew || pressed == null || ctrl || shift) FocusFolder();
                 if (drew) return;
                 if (pressed == null) { if (!ctrl && !shift) ClearPicks(); return; }
                 if (shift)

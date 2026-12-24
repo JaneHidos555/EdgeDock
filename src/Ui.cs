@@ -117,9 +117,9 @@ namespace EdgeDock
         public static void Say(string text)
         {
             var a = Application.Current;
-            if (a == null || !a.Dispatcher.CheckAccess()) { MessageBox.Show(text, "EdgeDock"); return; }
+            if (a == null || !a.Dispatcher.CheckAccess()) { MessageBox.Show(text, "Portside"); return; }
             var ok = new Button { Content = "知道了", IsDefault = true, IsCancel = true };
-            var w = Dialog("EdgeDock", Body(text), ok);
+            var w = Dialog("Portside", Body(text), ok);
             ok.Click += (s, e) => w.DialogResult = true;
             w.ShowDialog();
         }

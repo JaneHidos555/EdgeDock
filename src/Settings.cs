@@ -14,7 +14,7 @@ namespace EdgeDock
         double settingsScroll;
         int settingsPage;
         const double NavW = 132;
-        static readonly string[][] Pages = { new[] { "\uE9E9", "通用" }, new[] { "\uE790", "外观" }, new[] { "\uE740", "大小" }, new[] { "\uE8A9", "显示内容" }, new[] { "\uE774", "网站和应用" }, new[] { "\uE946", "关于" } };
+        static readonly string[][] Pages = { new[] { "\uE9E9", "通用" }, new[] { "\uE790", "外观" }, new[] { "\uE740", "大小" }, new[] { "\uE8A9", "显示内容" }, new[] { "\uE774", "网站和应用" }, new[] { "\uE896", "暂存" }, new[] { "\uE946", "关于" } };
 
         void ToggleSettings() { if (settingsOpen) CloseFlyout(); else { settingsScroll = 0; ShowSettings(); } }
 
@@ -32,6 +32,7 @@ namespace EdgeDock
                 case 2: SizePage(p); break;
                 case 3: ContentPage(p); break;
                 case 4: SitesPage(p); break;
+                case 5: StashPage(p); break;
                 default: AboutPage(p); break;
             }
 
@@ -80,6 +81,7 @@ namespace EdgeDock
             Ui.Click(keys, () => AskHotkey(false)); Line(g, "呼出快捷键", keys);
             keys = Pill(KeyName(c.AppMods, c.AppKey) + (c.AppKey != 0 && !AppKeyWorks ? "（被占用）" : ""));
             Ui.Click(keys, () => AskHotkey(true)); Line(g, "启动台快捷键", keys);
+            Toggle(g, "点开东西后马上收起", c.QuickClose, v => { c.QuickClose = v; Store.Save(); ShowSettings(); }, c.QuickClose ? null : "现在点完会留着，鼠标移开才收起。");
             Toggle(g, "悬停时预览窗口", !c.NoPeek, v => { c.NoPeek = !v; Store.Save(); Relayout(); });
             Toggle(g, "固定面板，不自动收起", pinned, v => { pinned = v; ShowSettings(); });
             Toggle(g, "滑出时同时打开暂存", c.OpenStash, v => { c.OpenStash = v; Changed(); });

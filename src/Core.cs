@@ -35,6 +35,9 @@ namespace EdgeDock
         public List<AppItem> Apps = new List<AppItem>();
         public List<ShelfItem> Shelf = new List<ShelfItem>();
         public bool FolderListView, FullEdge, OpenStash, HideTaskbar, NoPeek, NoLog, NoUpdate, NoMotion, ShelfNames;
+        public bool QuickClose;                              // goes away with the click, not only when the mouse leaves
+        public Dictionary<string, int> AppKinds = new Dictionary<string, int>(); // programs the user has put elsewhere in the launcher
+        public string StashDir; public int StashDays;        // where the stash keeps its files (null: in the data folder) and for how long (0: for ever)
         public int SaverLimit = -1;                          // energy saver limit to return to
         public int AppMods = 1, AppKey = 0x51;               // Alt + Q opens the launcher
         public List<AppUse> Uses = new List<AppUse>();       // what was opened from it
@@ -53,7 +56,7 @@ namespace EdgeDock
     public static class Store
     {
         public static readonly string Dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data");
-        static readonly string FilePath = Path.Combine(Dir, "config.json");
+        public static readonly string FilePath = Path.Combine(Dir, "config.json");
         public static Config C;
 
         public static void Load()

@@ -28,7 +28,7 @@ namespace EdgeDock
         public PeekWindow()
         {
             WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; ShowActivated = false; Topmost = true; IsHitTestVisible = false;
-            Width = Height = 10; Title = "EdgeDock";
+            Width = Height = 10; Title = "Portside";
             hwnd = new WindowInteropHelper(this).EnsureHandle();
             Native.SetWindowLong(hwnd, -20, Native.GetWindowLong(hwnd, -20) | 0x08000000 | 0x80);
             int round = 2; DwmSetWindowAttribute(hwnd, 33, ref round, 4);
@@ -82,11 +82,15 @@ namespace EdgeDock
         {
             b.MouseEnter += (s, e) => AimPeek(b, r, null);
             b.MouseLeave += (s, e) => { if (peekRow != b) return; peekRow = null; LaterEndPeek(); };
-            b.PreviewMouseDown += (s, e) => EndPeek();
+            b.PreviewMouseDown += (s, e) => { EndPeek(); Native.GetCursorPos(out clicked); };
         }
 
+        Native.POINT clicked = new Native.POINT { X = int.MinValue };
         void AimPeek(FrameworkElement b, Row r, RunningApp app)
         {
+            Native.POINT c; Native.GetCursorPos(out c);
+            if (Math.Abs((long)c.X - clicked.X) < 5 && Math.Abs((long)c.Y - clicked.Y) < 5) return;
+            clicked.X = int.MinValue;
             peekRow = b; peekFor = r; peekApp = app;
             if (peekTimer == null) { peekTimer = new DispatcherTimer(); peekTimer.Tick += (x, y) => { peekTimer.Stop(); ShowPeek(); }; }
             peekTimer.Stop();

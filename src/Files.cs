@@ -116,16 +116,20 @@ namespace EdgeDock
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHFileOperation(ref FILEOP o);
 
         // Done by Windows itself: it asks before replacing anything, shows progress and can undo with Ctrl+Z.
-        static void FileJob(string[] files, string folder, bool move)
+        // now: not before it is done, for files that will not be there much longer.
+        static void FileJob(string[] files, string folder, bool move, Action<bool> done = null, bool now = false)
         {
-            var t = new Thread(() =>
+            ThreadStart job = () =>
             {
                 var o = new FILEOP { what = move ? 1 : 2, from = string.Join("\0", files) + "\0\0", to = folder + "\0\0", flags = 0x40 };
                 // Copying into the same folder makes "name - copy" instead of failing.
                 if (!move && files.Any(f => string.Equals(Path.GetDirectoryName(f), folder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))) o.flags |= 8;
                 int r = SHFileOperation(ref o);
                 if (r != 0 && !o.aborted) Util.Log(new IOException("SHFileOperation " + r));
-            }) { IsBackground = false };
+                if (done != null) done(r == 0 && !o.aborted);
+            };
+            if (now) { job(); return; }
+            var t = new Thread(job) { IsBackground = false };
             t.SetApartmentState(ApartmentState.STA); t.Start();
         }
 

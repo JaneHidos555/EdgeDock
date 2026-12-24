@@ -319,9 +319,13 @@ namespace EdgeDock
                 int x, y, w, h; var pic = Whole(out x, out y, out w, out h);
                 if (pic != null) leaving = new Flight(pic, x, y, w, h, hwnd, true, from, Outside, Off1, Look == Slides || Look == Springs ? Light : Dim, null, Wall, null, true) { Sole = true };
             }
-            veil++; if (leaving != null) leaving.Begin(true);
+            veil++; if (leaving != null) leaving.Begin(true, false);
             Cloak(true); if (ride != null) { ride.Vanish(false); ride.Stop(); }
-            ride = null; Gone(); Hide(); ((UIElement)Content).ClearValue(OpacityProperty);
+            if (leaving != null) leaving.Fly();
+            ride = null; Gone();
+            // Emptied before it is hidden. A busy computer may uncover it before it is drawn anew, and then there is nothing old to see.
+            ((UIElement)Content).Opacity = 0.01; if (IsVisible) DrawNow();
+            Hide();
         }
 
         // Does everything once out of sight, so that the first opening does not have to wait for it.
@@ -394,8 +398,8 @@ namespace EdgeDock
             Land();
             int x, y, w, h; var pic = Picture(new UIElement[] { flyShadow, flyout }, out x, out y, out w, out h);
             var f = pic == null ? null : new Flight(pic, x, y, w, h, hwnd, false, from, Off(-24, 0, 0.95), Off1, Dim, null, int.MinValue, null, true) { Sole = true };
-            if (f != null) f.Begin(true); // first: for a moment both is hardly seen, neither would be
-            Gone(); DrawNow();
+            if (f != null) f.Begin(true, false); // first: for a moment both is hardly seen, neither would be
+            Gone(); DrawNow(); if (f != null) f.Fly(); // fading starts when nothing is behind it any more
         }
 
         // ---------- folding ----------

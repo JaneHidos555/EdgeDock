@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -17,10 +17,9 @@ namespace EdgeDock
     public class StashChat { public string Id, Name; public List<StashItem> Items = new List<StashItem>(); }
     public class StashBook { public string Current; public List<StashChat> Chats = new List<StashChat>(); }
 
-    // What the user put aside for later. Kept in the data folder on this computer only.
-    public static class StashStore
+    // What the user put aside for later. Kept on this computer only, see StashPlace.cs for where.
+    public static partial class StashStore
     {
-        public static readonly string Dir = Path.Combine(Store.Dir, "stash");
         static readonly string FilePath = Path.Combine(Store.Dir, "chats.json"), Older = Path.Combine(Store.Dir, "stash.json");
         static readonly string[] Pictures = { ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".tif", ".tiff" };
         static StashBook book;
@@ -58,7 +57,7 @@ namespace EdgeDock
         }
         public static void RemoveChat(StashChat c)
         {
-            foreach (var i in c.Items.ToList()) Remove(i);
+            RemoveAll(c.Items.ToList());
             if (Chats.Count > 1) Chats.Remove(c);
             Book.Current = Chat.Id; Save();
         }
@@ -70,15 +69,18 @@ namespace EdgeDock
         }
 
         public static bool IsPicture(string f) { return Pictures.Contains(Path.GetExtension(f).ToLowerInvariant()); }
-        static bool Own(string f) { return f.StartsWith(Dir + "\\", StringComparison.OrdinalIgnoreCase); }
 
         public static void Add(StashItem i, StashChat to = null) { i.Ticks = DateTime.Now.Ticks; (to ?? Chat).Items.Add(i); Save(); }
 
         public static string NewFile(string name)
         {
             Directory.CreateDirectory(Dir);
-            string stem = Path.GetFileNameWithoutExtension(name), ext = Path.GetExtension(name), f = Path.Combine(Dir, name);
-            for (int n = 2; File.Exists(f); n++) f = Path.Combine(Dir, stem + " (" + n + ")" + ext);
+            return Free(Dir, name);
+        }
+        static string Free(string dir, string name)
+        {
+            string stem = Path.GetFileNameWithoutExtension(name), ext = Path.GetExtension(name), f = Path.Combine(dir, name);
+            for (int n = 2; File.Exists(f); n++) f = Path.Combine(dir, stem + " (" + n + ")" + ext);
             return f;
         }
 
@@ -93,14 +95,7 @@ namespace EdgeDock
             Add(new StashItem { File = f }, into);
         }
 
-        // Deletes the file only when it is our own copy.
-        public static void Remove(StashItem i)
-        {
-            foreach (var c in Chats) c.Items.Remove(i);
-            Save();
-            if (i.File != null && Own(i.File) && !Chats.Any(c => c.Items.Any(x => x.File == i.File)))
-                try { File.Delete(i.File); } catch (IOException e) { Util.Log(e); } catch (UnauthorizedAccessException e) { Util.Log(e); }
-        }
+        public static void Remove(StashItem i) { RemoveAll(new[] { i }); }
     }
 
     public partial class PanelWindow
@@ -298,6 +293,7 @@ namespace EdgeDock
             var tools = new StackPanel { Orientation = Orientation.Horizontal };
             DockPanel.SetDock(tools, Dock.Right);
             if (items.Count > 0) tools.Children.Add(Ui.Button("\uE74D", "清空这个对话", ClearStash));
+            tools.Children.Add(Ui.Button("\uE713", "占用、清理和存放位置", () => { settingsPage = 5; settingsScroll = 0; ShowSettings(); }));
             var pin = Ui.Button(pinned ? "\uE77A" : "\uE718", pinned ? "取消固定" : "固定，不自动收起", () => { pinned = !pinned; Stay(); ShowStash(); });
             if (pinned) pin.Background = Theme.Active;
             tools.Children.Add(pin); tools.Children.Add(Ui.Button("\uE711", "关闭", CloseFlyout, 30, 12));
@@ -675,7 +671,7 @@ namespace EdgeDock
                 if (front && !now) return; // the user has gone elsewhere
                 front |= now;
                 if (!now) { Native.Activate(hwnd); continue; }
-                if (!box.IsKeyboardFocused) { Keyboard.Focus(box); if (box.IsKeyboardFocused && !box.IsMouseOver) box.CaretIndex = box.Text.Length; continue; }
+                if (!box.IsKeyboardFocused) { Keyboard.Focus(box); if (box.IsKeyboardFocused && (box == addrInput || !box.IsMouseOver)) { if (box == addrInput) box.SelectAll(); else box.CaretIndex = box.Text.Length; } continue; }
                 if (n > 1) return;
             }
         }
@@ -690,6 +686,7 @@ namespace EdgeDock
         DateTime wrote;
         bool Typing()
         {
+            if (Addressing) return Native.GetForegroundWindow() == hwnd && (DateTime.UtcNow - wrote).TotalSeconds < (addrText.Length > 0 && !(flyItem != null && Same(addrText, flyDir ?? flyItem.Path ?? "")) ? 30 : 5);
             if (launchOpen) return launchInput.IsKeyboardFocused && Native.GetForegroundWindow() == hwnd && (query.Length > 0 || (DateTime.UtcNow - wrote).TotalSeconds < 10);
             return stashOpen && stashInput != null && stashInput.IsKeyboardFocused && Native.GetForegroundWindow() == hwnd && (draft.Length > 0 || (DateTime.UtcNow - wrote).TotalSeconds < 5);
         }
@@ -700,7 +697,7 @@ namespace EdgeDock
             {
                 int n = StashStore.Items.Count;
                 if (!Ui.Sure("清空「" + StashStore.Chat.Name + "」？", "里面的 " + n + " 条内容会删除，找不回来。\n拖进来的原文件不受影响。", "清空")) return;
-                foreach (var i in StashStore.Items.ToList()) StashStore.Remove(i);
+                StashStore.RemoveAll(StashStore.Items.ToList());
                 Latest(); ShowStash();
             });
         }

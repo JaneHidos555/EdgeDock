@@ -66,14 +66,14 @@ namespace EdgeDock
             WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = null; ShowInTaskbar = false;
             ShowActivated = false; Topmost = true; ResizeMode = ResizeMode.NoResize;
             UseLayoutRounding = true; SnapsToDevicePixels = true; // with 125 or 150 % most things would start in the middle of a pixel and blur
-            Title = "EdgeDock";
+            Title = "Portside";
             Theme.Refresh();
             Build();
             var wih = new WindowInteropHelper(this); hwnd = wih.EnsureHandle();
             Native.SetWindowLong(hwnd, -20, Native.GetWindowLong(hwnd, -20) | 0x08000000 | 0x80); // never steals focus, not in Alt+Tab
             scale = ScaleOf(WF.Screen.PrimaryScreen.WorkingArea);
 
-            HwndSource.FromHwnd(hwnd).AddHook(Hook); SetHotkey();
+            HwndSource.FromHwnd(hwnd).AddHook(Hook); SetHotkey(); PreviewKeyDown += (s, e) => FolderKeys(e);
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (s, e) => Dispatcher.BeginInvoke(new Action(ScreensChanged));
             scanner.Updated += s => Dispatcher.BeginInvoke(new Action(() => Apply(s)));
             scanner.Start();
@@ -226,7 +226,7 @@ namespace EdgeDock
             coming = false; shown = false; hiddenAt = DateTime.UtcNow; scanner.Active = false; EndPeek(); Spring(null, null);
             poll.Stop(); mediaTimer.Stop();
             CloseFlyout();
-            Go(); Rest();
+            Go(); Rest(); SweepStash();
         }
 
         // Gives memory back once the panel has not been used for a while. Right away would make the next opening wait for it.
@@ -312,7 +312,14 @@ namespace EdgeDock
             Relayout();
         }
 
-        void Leave() { if (!pinned) HidePanel(); }
+        // Something was opened. The panel stays as long as the mouse is on it, so that one can go on clicking.
+        void Leave()
+        {
+            if (pinned) return;
+            Native.POINT c; Native.GetCursorPos(out c);
+            if (Store.C.QuickClose || !shown || !(Hit(panel, c) || flyShown && Hit(flyout, c))) { HidePanel(); return; }
+            wrote = DateTime.MinValue; entered = visited = true; outSince = null;
+        }
 
         // ---------- layout ----------
 
@@ -361,9 +368,9 @@ namespace EdgeDock
             flyout.Margin = new Thickness(Gap + RailW + MainW + Gap, 0, 0, 0);
             flyout.Visibility = Visibility.Collapsed; flyShown = false;
             flyout.AllowDrop = true;
-            flyout.DragOver += (s, e) => { e.Effects = stashOpen ? StashEffect(e) : flyItem != null && flyItem.IsGroup && flyDir == null && e.Data.GetDataPresent(DataFormats.FileDrop) ? DropEffect(e) : DragDropEffects.None; e.Handled = true; };
+            flyout.DragOver += (s, e) => OverPage(e);
             flyout.PreviewMouseDown += (s, e) => { if (e.ChangedButton == MouseButton.XButton1 && flyItem != null && skinFor == null && Upper() != null) { e.Handled = true; Up(); } };
-            flyout.Drop += (s, e) => { if (stashOpen) StashDrop(e); else if (flyItem != null && flyItem.IsGroup && flyDir == null) DropInto(flyItem, e); e.Handled = true; };
+            flyout.Drop += (s, e) => DropOnPage(e);
 
             // Left: the shelf (EdgeShelf).
             rail = new StackPanel { Margin = new Thickness(0, 4, 0, 4) };
@@ -388,7 +395,7 @@ namespace EdgeDock
             railDock.Children.Add(foot); railDock.Children.Add(Scroll(rail));
             var railBox = new Border { Width = RailW, Background = Theme.Rail, CornerRadius = new CornerRadius(Math.Max(0, Store.C.Radius - 1), 0, 0, Math.Max(0, Store.C.Radius - 1)), Child = railDock, AllowDrop = true };
             railBox.DragOver += (s, e) => { e.Effects = DropEffect(e); e.Handled = true; };
-            railBox.Drop += (s, e) => { DropOnRail(e); e.Handled = true; };
+            railBox.Drop += (s, e) => { Spring(null, null); DropOnRail(e); e.Handled = true; };
 
             // Right: everything that is open (DockDart).
             mediaCard = new Border { CornerRadius = new CornerRadius(14), Background = Theme.Card, BorderBrush = Theme.Stroke, BorderThickness = new Thickness(1), Padding = new Thickness(8), Margin = new Thickness(0, 0, 0, 10), Visibility = Visibility.Collapsed };
@@ -583,10 +590,12 @@ namespace EdgeDock
                 b.AllowDrop = true;
                 b.DragOver += (s, e) =>
                 {
+                    // Resting on a folder opens it, so that the files can be let go inside.
+                    if (!it.IsGroup && dragItem == null && e.Data.GetDataPresent(DataFormats.FileDrop) && flyItem != it && Directory.Exists(it.Path)) Spring("rail:" + it.Path, () => { if (flyItem != it) OpenShelf(it); });
                     if (!it.IsGroup || ReferenceEquals(dragItem, it)) return; // bubbles to the rail: add or reorder
                     e.Effects = DropEffect(e); b.Background = Theme.Active; e.Handled = true;
                 };
-                b.DragLeave += (s, e) => { if (it != flyItem) b.Background = Brushes.Transparent; };
+                b.DragLeave += (s, e) => { Spring(null, null); if (it != flyItem) b.Background = Brushes.Transparent; };
                 b.Drop += (s, e) => { if (!it.IsGroup || ReferenceEquals(dragItem, it)) return; DropInto(it, e); e.Handled = true; };
                 rail.Children.Add(b);
             }
@@ -599,6 +608,8 @@ namespace EdgeDock
 
         void OpenShelf(ShelfItem it)
         {
+            // From a folder somewhere else back to its own first.
+            if (flyItem == it && skinFor == null && !it.IsGroup && flyDir != null && !Around(it.Path, flyDir)) { Go(null); return; }
             if (it.IsGroup || Directory.Exists(it.Path)) { if (flyItem == it) CloseFlyout(); else { flyDir = null; flyWere.Clear(); flyMax = 120; ShowFlyout(it); } }
             else OpenPath(it.Path);
         }
@@ -683,7 +694,7 @@ namespace EdgeDock
 
         // ---------- flyout ----------
 
-        void CloseFlyout() { if (flyItem == null && !settingsOpen && !stashOpen && !centerOpen && !launchOpen) return; flyKind = null; flyItem = skinFor = null; settingsOpen = stashOpen = centerOpen = launchOpen = false; Depart(); RebuildRail(); }
+        void CloseFlyout() { if (flyItem == null && !settingsOpen && !stashOpen && !centerOpen && !launchOpen) return; flyKind = null; flyItem = skinFor = null; settingsOpen = stashOpen = centerOpen = launchOpen = false; WatchFolder(null); Depart(); RebuildRail(); }
 
         // Folders open in place: where we are below (or above) the folder of the shelf, null at its own.
         string flyDir; int flyMax = 120;
@@ -732,7 +743,7 @@ namespace EdgeDock
             string place = group ? "group " + it.Name : dir;
             if (pickedIn != place) { picked.Clear(); pickAnchor = null; pickedIn = place; } else picked.IntersectWith(paths);
 
-            var head = new DockPanel { Background = Brushes.Transparent, Margin = new Thickness(18, 14, 12, 10) };
+            var head = new DockPanel { Background = Brushes.Transparent, Margin = new Thickness(18, 14, 12, 8) };
             head.MouseRightButtonUp += (s, e) => { e.Handled = true; Up(); };
             var tools = new StackPanel { Orientation = Orientation.Horizontal };
             DockPanel.SetDock(tools, Dock.Right);
@@ -740,6 +751,7 @@ namespace EdgeDock
             var bg = Ui.Button("\uF0E2", "网格", () => setView(false)); var bl = Ui.Button("\uEA37", "列表", () => setView(true));
             (list ? bl : bg).Background = Theme.Active;
             tools.Children.Add(bg); tools.Children.Add(bl);
+            tools.Children.Add(Ui.Button("\uE77F", group ? "把复制的文件加进来" : "粘贴到这里", PasteFiles));
             if (!group) tools.Children.Add(Ui.Button("\uE838", "在资源管理器中打开", () => OpenPath(dir)));
             var pin = Ui.Button(pinned ? "\uE77A" : "\uE718", pinned ? "取消固定" : "固定，不自动收起", () => { pinned = !pinned; ShowFlyout(it); });
             if (pinned) pin.Background = Theme.Active;
@@ -787,10 +799,12 @@ namespace EdgeDock
                 var menu = Menu();
                 menu.Items.Add(Ui.Item("打开", () => OpenHere(p)));
                 if (Directory.Exists(p)) menu.Items.Add(Ui.Item("在资源管理器中打开", () => OpenPath(p)));
+                menu.Items.Add(Ui.Item("复制", () => CopyFiles(new[] { p }, false)));
+                if (!group) menu.Items.Add(Ui.Item("剪切", () => CopyFiles(new[] { p }, true)));
                 menu.Items.Add(Ui.Item("打开所在位置", () => Reveal(p)));
                 if (group) menu.Items.Add(Ui.Item("从分组移除", () => { it.Items.Remove(p); SaveShelf(); }));
                 else menu.Items.Add(Ui.Item("放到文件架", () => { AddFiles(new[] { p }, int.MaxValue); SaveShelf(); }));
-                b.ContextMenu = menu;
+                b.ContextMenu = menu; if (Directory.Exists(p)) TakesFiles(b, p, group);
                 body.Children.Add(b);
             };
             // What fits on the screen at once, the rest in small portions so that nothing stalls.
@@ -804,9 +818,10 @@ namespace EdgeDock
                 if (next < paths.Count) Dispatcher.BeginInvoke(rest, DispatcherPriority.Background);
             };
             if (next < paths.Count) Dispatcher.BeginInvoke(rest, DispatcherPriority.Background);
-            string note = error ?? (paths.Count == 0 ? (group ? "把文件拖到这里" : "文件夹是空的") : more > 0 ? "还有 " + more + " 个，点这里再显示一些" : null);
+            string note = error ?? (paths.Count == 0 ? (group ? "把文件拖到这里" : "文件夹是空的，可以把文件拖进来，或者点上面的粘贴") : more > 0 ? "还有 " + more + " 个，点这里再显示一些" : null);
             var box = new DockPanel();
             DockPanel.SetDock(head, Dock.Top); box.Children.Add(head);
+            var address = AddressBar(place, group ? null : dir); DockPanel.SetDock(address, Dock.Top); box.Children.Add(address);
             pickBody = body;
             var chosen = PickBar(); DockPanel.SetDock(chosen, Dock.Bottom); box.Children.Add(chosen);
             if (note != null)
@@ -817,14 +832,14 @@ namespace EdgeDock
             }
             var sv = flyScroll = Scroll(body, true);
             if (at > 0) sv.Loaded += (s, e) => sv.ScrollToVerticalOffset(at);
-            box.Children.Add(Picking(sv, body)); ShowPicks();
+            box.Children.Add(AddressPage(Picking(sv, body))); ShowPicks(); if (addrText.Length > 0) Suggest(group ? null : dir); WatchFolder(group || error != null ? null : dir);
             OpenFlyout(box, opening);
         }
 
         void OpenFlyout(UIElement box, bool opening)
         {
             // A transparent fill makes the whole flyout accept drops.
-            Remember(); Hold();
+            Remember(); Hold(); if (flyItem == null || skinFor != null) WatchFolder(null);
             var frame = new Border { Background = Brushes.Transparent, Child = box };
             // Making the window wider draws it on the spot, so what is about to fly in has to be veiled before that.
             var hide = !Moves || !shown || coming || still ? null : opening ? (UIElement)flyHost : former != null ? frame : null;

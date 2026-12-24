@@ -18,6 +18,18 @@ namespace EdgeDock
         // Newest first. Each line is a title and what it means for the user.
         static readonly string[][] Changes =
         {
+            new[] { "v1.6.7",
+                "改名 Portside|EdgeDock 改叫 Portside，意思是船的左侧，也有靠岸的意思。设置和暂存都还在；程序文件暂时还叫 EdgeDock.exe，方便旧版本更新。",
+                "点完不收起|点开窗口、应用或文件后，面板会留着，可以接着点，鼠标移开才收起。喜欢以前那样的，在“通用”里打开“点开东西后马上收起”。",
+                "启动台分类|分成我的应用、游戏、Windows 自带和附带小工具，日常软件不再和系统程序混在一起；放错了的，右键可以换一类。",
+                "输入路径直接跳转|文件夹上方多了一栏，粘贴路径后回车就到；也可以搜这个文件夹里的文件，包括下面几层。",
+                "图标更清楚|修好截图工具、记事本等 Windows 自带程序图标发糊的问题。" },
+            new[] { "v1.6.6",
+                "文件夹里能拖入和粘贴|把文件拖进打开的文件夹就能放进去，停在子文件夹上会自动打开；也能复制、剪切、粘贴，和资源管理器互通。文件夹有变化时，面板里会自动刷新。",
+                "暂存可以换位置|在设置的“暂存”里选一个文件夹，已经存下的图片会一起搬过去。",
+                "暂存不会越攒越多|能看到占了多少空间，可以让 30 天、90 天或 1 年以前的内容自动清理；默认不清理，加了标记的会留下。",
+                "呼出不再闪|修好在一些电脑上，面板滑出之前会先闪一下上次画面的问题；关闭页面时的淡出也更平顺。",
+                "更省内存|面板收起几秒后就把内存还给系统。" },
             new[] { "v1.6.5",
                 "呼出更顺|面板按屏幕的刷新率滑动，加载内容时也不掉帧；第一次呼出、第一次打开设置不再顿一下。",
                 "收起更跟手|面板和右边的页面收得更快，中途再呼出会从当前位置折回来。",
@@ -94,7 +106,7 @@ namespace EdgeDock
             var logo = Ui.Img(48); Icons.Shell(logo, System.Reflection.Assembly.GetExecutingAssembly().Location);
             logo.Margin = new Thickness(0, 0, 13, 0); top.Children.Add(logo);
             var name = new StackPanel { Orientation = Orientation.Horizontal };
-            name.Children.Add(Ui.Text("EdgeDock", 16, Theme.Text, true));
+            name.Children.Add(Ui.Text("Portside", 16, Theme.Text, true));
             name.Children.Add(new Border { Background = Theme.Hover, CornerRadius = new CornerRadius(9), Padding = new Thickness(8, 1, 8, 2), Margin = new Thickness(9, 1, 0, 0), Child = Ui.Text(Program.Version, 11.5, Theme.Sub, true) });
             var about = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             about.Children.Add(name); about.Children.Add(Note("窗口、文件、暂存，都收在屏幕左边。"));
@@ -108,7 +120,7 @@ namespace EdgeDock
             }
             if (typeof(PanelWindow).Assembly.GetManifestResourceInfo("wechat.png") != null && Fold(g, "tip", "\uEB51", "打赏作者", "觉得好用的话，请作者喝杯咖啡")) Codes(g, "wechat.png|微信|", "alipay.png|支付宝|");
 
-            var star = Line(g, "觉得 EdgeDock 还不错？", Ui.Glyph("\uE8A7", 13, Theme.Sub), "去 GitHub 给它一颗 Star");
+            var star = Line(g, "觉得 Portside 还不错？", Ui.Glyph("\uE8A7", 13, Theme.Sub), "去 GitHub 给它一颗 Star");
             var i = Ui.Glyph("\uE734", 16, Theme.Accent); i.Margin = new Thickness(1, 0, 12, 0); DockPanel.SetDock(i, Dock.Left); star.Children.Insert(0, i);
             star.Background = Brushes.Transparent; Ui.Click(star, () => { Util.Start(Updater.Home); Leave(); });
 
@@ -149,7 +161,7 @@ namespace EdgeDock
             more.HorizontalAlignment = HorizontalAlignment.Left; more.Margin = new Thickness(2, 5, 0, 0); p.Children.Add(more);
 
             g = Group(p); ((Border)g.Parent).Margin = new Thickness(0, 12, 0, 0);
-            Line(g, "退出 EdgeDock", Act("退出", () => Application.Current.Shutdown(), Danger), "要再打开，双击 EdgeDock.exe。");
+            Line(g, "退出 Portside", Act("退出", () => Application.Current.Shutdown(), Danger), "要再打开，双击 EdgeDock.exe。");
         }
 
         // WeChat lets a group code live for a week; a new version brings a new one.
@@ -207,7 +219,7 @@ namespace EdgeDock
         static string Report()
         {
             var c = Store.C; var s = new StringBuilder();
-            s.AppendLine("EdgeDock " + Program.Version).AppendLine("导出时间：" + DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
+            s.AppendLine("Portside " + Program.Version).AppendLine("导出时间：" + DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
             using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
                 s.AppendLine("Windows：" + (k == null ? "?" : k.GetValue("DisplayVersion") + "，版本号 " + k.GetValue("CurrentBuildNumber") + "." + k.GetValue("UBR")));
             foreach (var x in WF.Screen.AllScreens) s.AppendLine("显示器：" + x.Bounds.Width + "×" + x.Bounds.Height + "，可用区域 " + x.WorkingArea.Width + "×" + x.WorkingArea.Height + (x.Primary ? "，主屏" : ""));
@@ -222,7 +234,7 @@ namespace EdgeDock
         {
             Held(() =>
             {
-                using (var d = new WF.SaveFileDialog { Title = "导出诊断信息", Filter = "文本文件|*.txt", FileName = "EdgeDock 诊断信息 " + DateTime.Now.ToString("yyyy-MM-dd") + ".txt" })
+                using (var d = new WF.SaveFileDialog { Title = "导出诊断信息", Filter = "文本文件|*.txt", FileName = "Portside 诊断信息 " + DateTime.Now.ToString("yyyy-MM-dd") + ".txt" })
                 {
                     Native.SetForegroundWindow(hwnd);
                     if (d.ShowDialog(new DialogOwner { Handle = hwnd }) != WF.DialogResult.OK) return;
