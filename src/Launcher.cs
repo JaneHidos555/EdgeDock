@@ -304,8 +304,8 @@ namespace EdgeDock
             launchScroll = Scroll(launchBody, true); launchScroll.ScrollChanged += (s, e) => LoadSeen(e.ExtentHeightChange != 0 || e.ViewportHeightChange != 0); all.Children.Add(launchScroll);
             OpenFlyout(all, opening);
             FocusLauncher();
-            if (slideClock == null && offset == 0) FillApps(); // otherwise once the panel stands still
-            if (await Apps.Refresh() && launchOpen && slideClock == null && offset == 0) FillApps();
+            if (!moving) FillApps(); // otherwise once the panel stands still
+            if (await Apps.Refresh() && launchOpen && !moving) FillApps();
         }
         void FocusLauncher() { var box = launchInput; FocusBox(box, () => launchOpen && box == launchInput); }
 

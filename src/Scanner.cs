@@ -16,6 +16,8 @@ namespace EdgeDock
         public string Title, Time, Icon, Glyph; public bool Active; public Action Open;
         public Action Close;  // for browser tabs
         public IntPtr Peek;   // window whose picture shows this row: itself, or the browser when the tab is in front
+        public string Shot;   // under what name its last picture is kept
+        public bool Behind;   // a tab that is not in front: Windows has no live picture of it
         public bool Ai;       // window of an AI program: no X, to not lose a conversation by a slip
         public Row Copy() { return (Row)MemberwiseClone(); }
         public IntPtr Window; // set for rows that stand for a whole window, which can be closed from here
@@ -36,7 +38,7 @@ namespace EdgeDock
             foreach (var c in Sections)
             {
                 s.Append('\n').Append(c.Title);
-                foreach (var r in c.Rows) s.Append('\t').Append(r.Key).Append(r.Id).Append(r.Title).Append(r.Time).Append(r.Active);
+                foreach (var r in c.Rows) s.Append('\t').Append(r.Key).Append(r.Id).Append(r.Title).Append(r.Time).Append(r.Active).Append(r.Behind);
             }
             return s.ToString();
         }
@@ -88,11 +90,17 @@ namespace EdgeDock
                         if (Native.IsHungAppWindow(w.H)) continue;
                         try
                         {
-                            if (Browsers.Contains(w.Proc)) Remember(tabs, w.H, ReadTabs(w.H));
+                            if (Browsers.Contains(w.Proc))
+                            {
+                                var now = ReadTabs(w.H); Remember(tabs, w.H, now);
+                                var top = now.FirstOrDefault(t => t.Selected);
+                                if (top != null) Shots.Take(w.H, "t" + w.H + "|" + top.Id, top.Title);
+                            }
                             else if (w.Proc == "chatgpt") Remember(chats, w.H, ReadChats(w.H));
                         }
                         catch (ElementNotAvailableException) { }
                         catch (System.Runtime.InteropServices.COMException) { }
+                        if (w.H == lastFg && !Browsers.Contains(w.Proc)) Shots.Take(w.H, "w" + w.H, null);
                     }
                     Publish(wins);
                 }
@@ -130,7 +138,7 @@ namespace EdgeDock
                         foreach (var t in list)
                         {
                             var el = t.El; string title = t.Title, id = t.Id;
-                            sec.Rows.Add(new Row { Close = () => CloseTab(h, id), Peek = t.Selected ? h : IntPtr.Zero, Title = t.Title, Key = "tab:" + Unread.Replace(t.Title, ""), Id = t.Id, Glyph = "\uE774", Active = t.Selected && h == lastFg, Open = () => OpenTab(h, el, title) });
+                            sec.Rows.Add(new Row { Close = () => CloseTab(h, id), Peek = h, Behind = !t.Selected, Shot = "t" + h + "|" + id, Title = t.Title, Key = "tab:" + Unread.Replace(t.Title, ""), Id = t.Id, Glyph = "\uE774", Active = t.Selected && h == lastFg, Open = () => OpenTab(h, el, title) });
                         }
                     else if (chats.TryGetValue(h, out list))
                         foreach (var t in list)
@@ -145,7 +153,7 @@ namespace EdgeDock
                 {
                     IntPtr h = w.H;
                     string key = w.Proc == "explorer" ? "win:explorer|" + w.Title : "win:" + Util.AppKey(w.Exe, w.Aumid);
-                    other.Rows.Add(new Row { Title = w.Title, Key = key, Id = "w" + h, Window = h, Peek = h, Ai = w.Proc == "claude" || w.Proc == "chatgpt", Icon = icon, Active = h == lastFg, Open = () => Native.Activate(h) });
+                    other.Rows.Add(new Row { Title = w.Title, Key = key, Id = "w" + h, Window = h, Peek = h, Shot = "w" + h, Ai = w.Proc == "claude" || w.Proc == "chatgpt", Icon = icon, Active = h == lastFg, Open = () => Native.Activate(h) });
                 }
             }
             if (other.Rows.Count > 0) s.Sections.Add(other);

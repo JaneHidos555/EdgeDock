@@ -44,7 +44,7 @@ namespace EdgeDock
     {
         readonly ScrollViewer v; readonly Func<double> pixels;
         readonly Stopwatch clock = new Stopwatch();
-        double to, at, last; bool running;
+        double to, at, last; bool running; DateTime wheeled;
 
         public Glider(ScrollViewer viewer, Func<double> pixelsPerUnit)
         {
@@ -52,6 +52,10 @@ namespace EdgeDock
             v.PreviewMouseWheel += (s, e) =>
             {
                 if (e.Handled || v.ScrollableHeight <= 0) return;
+                // Over a slider the wheel turns that, unless the page is just being scrolled and the slider only came along.
+                var bar = e.OriginalSource as Slide;
+                if (bar != null && bar.Step > 0 && (DateTime.UtcNow - wheeled).TotalMilliseconds > 400) return;
+                wheeled = DateTime.UtcNow;
                 e.Handled = true;
                 int lines = SystemParameters.WheelScrollLines;
                 double step = lines < 0 ? v.ViewportHeight * 0.9 : Math.Max(1, lines) * 32;

@@ -14,7 +14,15 @@ namespace EdgeDock
     {
         public double Value; public bool Thick; public string Glyph = "";
         public Action<double, bool> Changed; // value, and whether the mouse was let go
-        public bool Dragging { get { return IsMouseCaptured; } }
+        public double Step; // how much one notch of the wheel changes; 0 leaves the wheel to the page
+        DateTime turned; public bool Dragging { get { return IsMouseCaptured || (DateTime.UtcNow - turned).TotalSeconds < 1.5; } }
+        protected override void OnMouseWheel(MouseWheelEventArgs e)
+        {
+            if (Step == 0) return;
+            e.Handled = true; turned = DateTime.UtcNow; double was = Value;
+            Set(Value + e.Delta / 120.0 * Step);
+            if (Value != was && Changed != null) Changed(Value, true);
+        }
 
         public Slide() { Height = 18; Cursor = Cursors.Hand; }
         public void Set(double v) { v = Math.Max(0, Math.Min(1, v)); if (v == Value) return; Value = v; InvalidateVisual(); }

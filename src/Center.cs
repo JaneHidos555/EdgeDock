@@ -42,7 +42,7 @@ namespace EdgeDock
             Tick();
             return b;
         }
-        void ToggleCenter() { if (centerOpen) CloseFlyout(); else { month = DateTime.Today; ShowCenter(); ReadSystem(); } }
+        void ToggleCenter() { if (centerOpen) CloseFlyout(); else { month = DateTime.Today; centerPage = ""; ShowCenter(); ReadSystem(); ReadAhead(); } }
 
         // Once a second while the panel is open.
         void Tick()
@@ -57,18 +57,21 @@ namespace EdgeDock
             string w = (p.BatteryChargeStatus & System.Windows.Forms.BatteryChargeStatus.NoSystemBattery) != 0 ? "" : " · " + Math.Round(p.BatteryLifePercent * 100) + "%";
             w = "周" + "日一二三四五六"[(int)n.DayOfWeek] + w;
             if (clockPower.Text != w) clockPower.Text = w;
-            if (centerOpen && (n - sysRead).TotalSeconds > 2) ReadSystem();
+            if (centerOpen && centerPage != "") { if ((n - sysRead).TotalSeconds > (centerPage == "blue" && Calling ? 0.8 : 2.5)) ReadPage(); }
+            else if (centerOpen && (n - sysRead).TotalSeconds > 2) ReadSystem();
         }
 
         async void ReadSystem()
         {
-            if (sysBusy) return;
+            if (sysBusy || turning) return;
             sysBusy = true;
             try
             {
                 var s = await SystemState.Read();
                 sysRead = DateTime.Now;
-                if (!centerOpen || bars.Any(b => b.Dragging)) return;
+                if (!centerOpen || centerPage != "" || turning || bars.Any(b => b.Dragging)) return;
+                while (flying != null) await Task.Delay(15);
+                if (!centerOpen || centerPage != "" || bars.Any(b => b.Dragging)) return;
                 bool same = Describe(s) == Describe(sys);
                 sys = s;
                 if (!same) { StayCenter(); ShowCenter(); }
@@ -81,10 +84,23 @@ namespace EdgeDock
         void StayCenter() { centerAt = centerScroll == null ? 0 : centerScroll.VerticalOffset; }
 
         async void After(Task t) { await t; await Task.Delay(250); ReadSystem(); }
+        bool turning;
+#if WIN7
+        bool Calling { get { return false; } }
+#else
+        bool Calling { get { return calling != Guid.Empty; } }
+#endif
         void ToggleSaver(SystemState s)
         {
-            if (s.Charging || s.Battery < 0) { OpenSettings("ms-settings:batterysaver"); return; }
-            After(Task.Run(() => { if (!Saver.Set(!s.Saver, s.Battery)) Dispatcher.BeginInvoke(new Action(() => OpenSettings("ms-settings:batterysaver"))); }));
+            if (turning) return;
+            bool on = !s.Saver; turning = true; s.Saver = on; StayCenter(); ShowCenter(); // shown at once; Windows needs a moment
+            After(Task.Run(() =>
+            {
+                // On older systems: by way of the limit for the battery, and failing that on Windows' own page.
+                if (on) Saver.Restore();
+                bool ok = SaverSwitch.Set(on) || (!s.Charging && s.Battery >= 0 && Saver.Set(on, s.Battery));
+                Dispatcher.BeginInvoke(new Action(() => { turning = false; if (!ok) OpenSettings("ms-settings:batterysaver"); }));
+            }));
         }
 #if WIN7
         // The pages of the old control panel.
@@ -101,6 +117,10 @@ namespace EdgeDock
         {
             bool opening = !flyShown;
             centerOpen = true; settingsOpen = stashOpen = launchOpen = false; flyItem = null;
+            if (centerPage == "sound") { SoundPage(opening); return; }
+#if !WIN7
+            if (centerPage == "blue") { BluePage(opening); return; }
+#endif
             var s = sys;
             var p = new StackPanel { Margin = new Thickness(14, 0, 14, 14) };
 
@@ -121,14 +141,14 @@ namespace EdgeDock
             // The round symbols switch, the names open the matching page of Windows.
             var nets = new Grid(); nets.RowDefinitions.Add(new RowDefinition()); nets.RowDefinitions.Add(new RowDefinition());
             var wifi = RadioRow("\uE701", "Wi-Fi", s.Wifi, s.Network ?? "未连接", RadioKind.WiFi, "ms-availablenetworks:");
-            var blue = RadioRow("\uE702", "蓝牙", s.Bluetooth, "已打开", RadioKind.Bluetooth, "ms-settings:bluetooth");
+            var blue = RadioRow("\uE702", "蓝牙", s.Bluetooth, "已打开", RadioKind.Bluetooth, "ms-settings:bluetooth", () => OpenPage("blue"));
             Grid.SetRow(blue, 1); nets.Children.Add(wifi); nets.Children.Add(blue);
             Cell(g, new Border { Background = Theme.Card, BorderBrush = Theme.Stroke, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Child = nets }, 0, 0, 2);
 
             Cell(g, power, 0, 1);
             Cell(g, Tile("\uEBC6", "投屏", "无线显示器", false, () => OpenSettings("ms-settings-connectabledevices:devicediscovery")), 1, 1);
             Cell(g, hide, 2, 0);
-            Cell(g, Tile("\uEC48", "节电模式", s.Saver ? "已打开" : s.Charging ? "插电时去设置里开" : "已关闭", s.Saver, () => ToggleSaver(s)), 2, 1);
+            Cell(g, Tile("\uEC48", "节电模式", s.Saver ? "已打开" : "已关闭", s.Saver, () => ToggleSaver(s)), 2, 1);
             Cell(g, Tile("\uE708", "深色模式", s.DarkMode ? "已打开" : "已关闭", s.DarkMode, () => After(Task.Run(() => SystemState.SetDark(!s.DarkMode)))), 3, 0);
             Cell(g, icons, 3, 1);
 #endif
@@ -137,15 +157,15 @@ namespace EdgeDock
             bars.Clear();
             foreach (var x in s.Displays)
             {
-                var d = x; string name = d.BuiltIn ? "内置屏幕" : d.Name.Length > 0 ? "显示器 " + d.Name : "显示器";
-                if (d.Brightness >= 0) p.Children.Add(BarCard(name, "\uE706", d.Brightness, "ms-settings:display", null, d.Set));
+                var d = x; string name = (d.Place.Length > 0 ? d.Place + " · " : "") + (d.BuiltIn ? "内置屏幕" : d.Name.Length > 0 ? "显示器 " + d.Name : "显示器");
+                if (d.Brightness >= 0) p.Children.Add(BarCard(name, "\uE706", d.Brightness, () => OpenSettings("ms-settings:display"), null, d.Set, 0.05));
                 else p.Children.Add(new Border
                 {
                     Background = Theme.Card, BorderBrush = Theme.Stroke, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Padding = new Thickness(13, 9, 11, 10), Margin = new Thickness(0, 0, 0, 8),
                     Child = new TextBlock { Text = name + " 不接受亮度指令。可以在显示器自己的菜单里找 DDC/CI，打开后再试。", FontSize = 12 * Theme.FontScale, Foreground = Theme.Sub, TextWrapping = TextWrapping.Wrap }
                 });
             }
-            if (s.Volume >= 0) p.Children.Add(BarCard(s.Muted ? "声音（已静音）" : "声音", s.Muted ? "\uE74F" : "\uE767", s.Volume, "ms-settings:sound", () => After(Task.Run(() => SystemState.SetMute(!s.Muted))), v => { sys.Volume = v; volume.Post(() => SystemState.SetVolume(v)); }));
+            if (s.Volume >= 0) p.Children.Add(BarCard(s.Muted ? "声音（已静音）" : "声音", s.Muted ? "\uE74F" : "\uE767", s.Volume, () => OpenPage("sound"), () => After(Task.Run(() => SystemState.SetMute(!s.Muted))), v => { sys.Volume = v; volume.Post(() => SystemState.SetVolume(v)); }));
             p.Children.Add(MonthCard());
 
             var head = new DockPanel { Margin = new Thickness(18, 14, 12, 8) };
@@ -184,7 +204,7 @@ namespace EdgeDock
             return b;
         }
 
-        FrameworkElement RadioRow(string glyph, string title, int state, string detail, RadioKind kind, string page)
+        FrameworkElement RadioRow(string glyph, string title, int state, string detail, RadioKind kind, string page, Action open = null)
         {
             bool on = state == 1;
             var dot = new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(17), Background = on ? Theme.Accent : Theme.Track, Child = Ui.Glyph(glyph, 16, on ? Brushes.White : Theme.Text), Cursor = Cursors.Hand };
@@ -198,21 +218,20 @@ namespace EdgeDock
             });
             var d = new DockPanel(); d.Children.Add(dot); d.Children.Add(Names(title, state < 0 ? "不可用" : on ? detail : "已关闭", Theme.Text, Theme.Sub));
             var b = Ui.Hoverable(d, 16); b.Padding = new Thickness(11, 0, 8, 0); b.Cursor = Cursors.Hand;
-            Ui.Click(b, () => OpenSettings(page));
+            Ui.Click(b, open ?? (() => OpenSettings(page)));
             return b;
         }
 
-        FrameworkElement BarCard(string title, string glyph, int value, string page, Action symbol, Action<int> set)
+        FrameworkElement BarCard(string title, string glyph, int value, Action more, Action symbol, Action<int> set, double step = 0.02)
         {
             var number = Ui.Text(value + "%", 12, Theme.Sub);
-            var go = Ui.Button("\uE76C", "更多设置", () => OpenSettings(page), 24, 9);
             var top = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-            DockPanel.SetDock(go, Dock.Right); DockPanel.SetDock(number, Dock.Right); number.Margin = new Thickness(0, 0, 4, 0);
-            top.Children.Add(go); top.Children.Add(number);
+            if (more != null) { var go = Ui.Button("\uE76C", "更多设置", more, 24, 9); DockPanel.SetDock(go, Dock.Right); top.Children.Add(go); }
+            DockPanel.SetDock(number, Dock.Right); number.Margin = new Thickness(0, 0, 4, 0); top.Children.Add(number);
             var name = Ui.Text(title, 13, Theme.Text, true);
             if (symbol != null) { name.Cursor = Cursors.Hand; Ui.Tip(name, "点一下静音或取消", PlacementMode.Bottom); Ui.Click(name, symbol); }
             name.HorizontalAlignment = HorizontalAlignment.Left; top.Children.Add(name);
-            var s = new Slide { Thick = true, Height = 26, Glyph = glyph, Value = value / 100.0 };
+            var s = new Slide { Thick = true, Height = 26, Glyph = glyph, Value = value / 100.0, Step = step };
             s.Changed = (v, done) => { int n = (int)Math.Round(v * 100); number.Text = n + "%"; set(n); };
             bars.Add(s);
             var p = new StackPanel(); p.Children.Add(top); p.Children.Add(s);

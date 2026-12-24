@@ -270,7 +270,7 @@ namespace EdgeDock
             Tray.Changed = () =>
             {
                 if (!shown || Interlocked.Exchange(ref trayPending, 1) == 1) return;
-                Dispatcher.BeginInvoke(new Action(() => { trayPending = 0; if (slideClock == null) RefreshTray(); }), System.Windows.Threading.DispatcherPriority.Background);
+                Dispatcher.BeginInvoke(new Action(() => { trayPending = 0; if (!moving) RefreshTray(); }), System.Windows.Threading.DispatcherPriority.Background);
             };
             RefreshTray();
             return trayBox;

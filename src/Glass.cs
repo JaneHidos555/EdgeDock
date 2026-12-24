@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
@@ -18,28 +18,35 @@ namespace EdgeDock
 
         Glass(int w, int h, float[][] soft, float[][] clear) { this.w = w; this.h = h; this.soft = soft; this.clear = clear; }
 
-        public static Glass Capture(int x, int y, int width, int height, double scale)
+        // old is the one that is not needed any more: its planes are filled anew.
+        public static Glass Capture(int x, int y, int width, int height, double scale, Glass old = null)
         {
             try
             {
                 using (var bmp = new System.Drawing.Bitmap(width, height, PixelFormat.Format32bppRgb))
                 {
                     using (var g = System.Drawing.Graphics.FromImage(bmp)) g.CopyFromScreen(x, y, 0, 0, bmp.Size);
-                    return FromBitmap(bmp, scale);
+                    return FromBitmap(bmp, scale, old);
                 }
             }
             catch (System.ComponentModel.Win32Exception e) { Util.Log(e); return null; } // locked screen or secure desktop
         }
 
-        public static Glass FromBitmap(System.Drawing.Bitmap bmp, double scale)
+        // Only needed while one is made. Kept for the next, until Forget.
+        static byte[] raw; static float[][] rough;
+        public static void Forget() { raw = null; rough = null; }
+
+        public static Glass FromBitmap(System.Drawing.Bitmap bmp, double scale, Glass old = null)
         {
             int width = bmp.Width, height = bmp.Height;
             var d = bmp.LockBits(new System.Drawing.Rectangle(0, 0, width, height), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
-            var px = new byte[d.Stride * height];
+            var px = raw != null && raw.Length == d.Stride * height ? raw : raw = new byte[d.Stride * height];
             Marshal.Copy(d.Scan0, px, 0, px.Length);
             int stride = d.Stride; bmp.UnlockBits(d);
             int w = width / 2, h = height / 2;
-            float[][] a = Planes(w * h), b = Planes(w * h);
+            bool again = old != null && old.w * old.h == w * h;
+            float[][] a = again ? old.soft : Planes(w * h), b = again ? old.clear : Planes(w * h), t = rough;
+            if (t == null || t[0].Length != w * h) t = rough = new[] { new float[w * h], new float[w * h], new float[w * h], new float[w * h], new float[w * h], new float[w * h] };
             Parallel.For(0, h, j =>
             {
                 for (int i = 0; i < w; i++)
@@ -53,16 +60,16 @@ namespace EdgeDock
             Parallel.For(0, 6, k =>
             {
                 var plane = k < 3 ? a[k] : b[k - 3];
-                for (int n = 0; n < (k < 3 ? 3 : 2); n++) Blur(plane, w, h, k < 3 ? big : small);
+                for (int n = 0; n < (k < 3 ? 3 : 2); n++) Blur(plane, t[k], w, h, k < 3 ? big : small);
             });
             return new Glass(w, h, a, b);
         }
 
         static float[][] Planes(int n) { return new[] { new float[n], new float[n], new float[n] }; }
 
-        static void Blur(float[] p, int w, int h, int r)
+        static void Blur(float[] p, float[] t, int w, int h, int r)
         {
-            var t = new float[p.Length]; float f = 1f / (2 * r + 1);
+            float f = 1f / (2 * r + 1);
             for (int j = 0; j < h; j++)
             {
                 float s = 0; int o = j * w;

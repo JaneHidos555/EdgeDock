@@ -24,7 +24,6 @@ namespace EdgeDock
         readonly Scanner scanner = new Scanner();
         readonly Media media = new Media();
         readonly DispatcherTimer poll, mediaTimer;
-        readonly TranslateTransform slide = new TranslateTransform();
         readonly HashSet<string> expanded = new HashSet<string>();
         IntPtr hwnd;
         double scale = 1, builtFor;                        // Windows display scaling, and the one everything was built for
@@ -79,7 +78,8 @@ namespace EdgeDock
             scanner.Updated += s => Dispatcher.BeginInvoke(new Action(() => Apply(s)));
             scanner.Start();
             poll = new DispatcherTimer(TimeSpan.FromMilliseconds(40), DispatcherPriority.Normal, (s, e) => Poll(), Dispatcher);
-            mediaTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (s, e) => { if (slideClock != null) return; RefreshMedia(); Tick(); RefreshTray(); ReadLoad(); }, Dispatcher);
+            mediaTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (s, e) => { if (moving) return; RefreshMedia(); Tick(); RefreshTray(); ReadLoad(); }, Dispatcher);
+            Dispatcher.BeginInvoke(new Action(async () => { await System.Threading.Tasks.Task.Delay(900); try { Warm(); } catch (Exception e) { Util.Log(e); } }), DispatcherPriority.ApplicationIdle);
             poll.Stop(); mediaTimer.Stop(); // both run only while the panel is open
             new System.Threading.Thread(WatchEdge) { IsBackground = true, Priority = System.Threading.ThreadPriority.AboveNormal }.Start();
             // Runs at the last step so context menus close when the user clicks elsewhere.
@@ -139,7 +139,7 @@ namespace EdgeDock
             if (!shown) return;
             Native.POINT c; Native.GetCursorPos(out c);
             var now = DateTime.UtcNow;
-            bool inside = Hit(panel, c) || (flyShown && Hit(flyout, c));
+            bool inside = Hit(panel, c) || (flyShown && Hit(flyout, c)) || (peek != null && peek.Under(c));
             if (inside) { entered = visited = true; outSince = null; return; }
             if (Native.GetAsyncKeyState(1) < 0 && !Native.IsOwn(c)) foreach (var m in menus.ToArray()) m.IsOpen = false; // clicked somewhere else
             if (pinned || hold > 0 || Typing()) { outSince = null; return; }
@@ -163,26 +163,27 @@ namespace EdgeDock
             scale = ScaleOf(wa);
             if (Theme.Refresh() || builtFor != scale) Build();
             Gone();
-            if (!IsVisible) { offset = Away; seen = 0; }
-            if (!IsVisible) TakeBackdrop(wa); // still sliding out: keep the picture from last time
+            if (!IsVisible && (leaving == null || leaving.Over)) TakeBackdrop(wa); // still sliding out: keep the picture from last time
             area = wa;
             screenOnLeft = WF.Screen.AllScreens.Any(s => s.Bounds.IntersectsWith(new System.Drawing.Rectangle(wa.Left - 600, wa.Top, 600, wa.Height)));
-            MoveTo(offset); Screens.Fit(this, hwnd, scale);
+            Seat(); Screens.Fit(this, hwnd, scale);
             Height = wa.Height / scale;
-            MoveTo(offset);
+            Seat();
             panel.Height = flyout.Height = PanelHeight(wa);
             Glaze();
             shown = true; entered = visited = true; outSince = null;
             scanner.Active = true; scanner.Wake();
             poll.Start(); mediaTimer.Start();
             RebuildRail(); Tick(); RefreshTray(); ReadLoad();
-            coming = true; Unkeep(); // comes out together with the panel
-            Show();
+            moving = coming = true; Unkeep(); // comes out together with the panel
+            bool early = Moves && warmed;
+            if (early) Come(); // the picture sets off first; the real panel is drawn while it is already moving
+            if (Moves) ((UIElement)Content).Opacity = 0.01;
+            Cloak(true); Show(); warmed = true; Unveil();
             Screens.Fit(this, hwnd, scale);
-            MoveTo(offset);
+            Seat();
             Native.SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x13); // back on top without activating
-            // Start once the first picture is ready, otherwise the first steps would be lost.
-            Dispatcher.BeginInvoke(new Action(() => { if (shown) Slide(0, null); }), DispatcherPriority.Loaded);
+            if (early) { if (ride != null) ride.Raise(); } else if (Moves) Come(); else Stand(null);
         }
 
         // A screen was plugged in or out, or its scaling was changed.
@@ -191,12 +192,12 @@ namespace EdgeDock
             leftEdges = Edges();
             await System.Threading.Tasks.Task.Delay(600); // until Windows has moved everything
             leftEdges = Edges();
-            if (!shown || slideClock != null) return; // the next opening fits itself
+            if (!shown || moving) return; // the next opening fits itself
             var wa = area = WF.Screen.FromHandle(hwnd).WorkingArea;
             scale = ScaleOf(wa);
             screenOnLeft = WF.Screen.AllScreens.Any(s => s.Bounds.IntersectsWith(new System.Drawing.Rectangle(wa.Left - 600, wa.Top, 600, wa.Height)));
             Screens.Fit(this, hwnd, scale);
-            Height = wa.Height / scale; MoveTo(offset);
+            Height = wa.Height / scale; Seat();
             Relayout();
         }
 
@@ -225,78 +226,57 @@ namespace EdgeDock
             coming = false; shown = false; hiddenAt = DateTime.UtcNow; scanner.Active = false; EndPeek(); Spring(null, null);
             poll.Stop(); mediaTimer.Stop();
             CloseFlyout();
-            Slide(Away, () => { if (!shown) { Gone(); Hide(); Rest(); } });
+            Go(); Rest();
         }
 
-        // Gives memory back once the panel has been closed for a few seconds.
+        // Gives memory back once the panel has not been used for a while. Right away would make the next opening wait for it.
         async void Rest()
         {
-            await System.Threading.Tasks.Task.Delay(3000);
-            if (shown) return;
+            var closed = hiddenAt;
+            await System.Threading.Tasks.Task.Delay(RestAfter);
+            if (shown || hiddenAt != closed) return;
             backdrop = null; flyout.Child = null;
             if (Theme.Glass) panel.Background = flyout.Background = Theme.Panel;
-            Icons.Trim();
+            Icons.Trim(); canvases.Clear(); Flight.Forget(); Glass.Forget();
             await System.Threading.Tasks.Task.Run(() =>
             {
-                System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
-                GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+                GiveBack();
                 if (!shown) Native.SetProcessWorkingSetSize(new IntPtr(-1), new IntPtr(-1), new IntPtr(-1));
             });
         }
 
-        // Slides by moving the whole window, which Windows does without redrawing its content.
+        static int RestAfter = 60000;
         double Away { get { return -(PanelW + 40); } }
-        double offset, slideFrom, slideTo, fadeFrom; Action slideDone;
-        System.Diagnostics.Stopwatch slideClock; // null when nothing moves
+        bool warmed; // has been drawn once
+        bool moving; // on its way in: nothing is redrawn meanwhile
         System.Drawing.Rectangle area; bool screenOnLeft;
 
-        void Slide(double to, Action done)
-        {
-            slideFrom = offset; slideTo = to; slideDone = done; fadeFrom = seen;
-            if (slideClock == null) CompositionTarget.Rendering += SlideStep;
-            slideClock = System.Diagnostics.Stopwatch.StartNew();
-        }
-
-        void SlideStep(object sender, EventArgs e)
-        {
-            bool open = slideTo == 0;
-            double t = Moves ? Math.Min(1, slideClock.Elapsed.TotalMilliseconds / Ms(!open ? 200 : Look == Springs ? 420 : 300)) : 1;
-            Pose(open, t);
-            if (t < 1) return;
-            CompositionTarget.Rendering -= SlideStep; slideClock = null;
-            if (open) { coming = false; settled = true; Apply(snap); RefreshMedia(); if (launchOpen) FillApps(); } // held back so that nothing is redrawn while moving
-            if (slideDone != null) slideDone();
-        }
-
-        void MoveTo(double x, double down = 0)
-        {
-            offset = x;
-            // With another screen on the left the window would show up there, so move the content inside it instead.
-            slide.X = screenOnLeft ? x : 0; slide.Y = 0;
-            Native.SetWindowPos(hwnd, IntPtr.Zero, area.Left + (screenOnLeft ? 0 : (int)Math.Round(x * K)), area.Top + (int)Math.Round(down * K), 0, 0, 0x15);
-        }
+        void Seat() { Native.SetWindowPos(hwnd, IntPtr.Zero, area.Left, area.Top, 0, 0, 0x15); }
         async void ToggleTaskbar()
         {
             Taskbar.Set(!Store.C.HideTaskbar);
             await System.Threading.Tasks.Task.Delay(400); // until Windows has worked out the free area again
             if (!shown) return;
             area = WF.Screen.FromHandle(hwnd).WorkingArea;
-            Height = area.Height / scale; MoveTo(offset);
+            Height = area.Height / scale; Seat();
             Relayout();
         }
 
         // Rebuilds everything after a change of theme or size, keeping the settings page open.
         void Relayout()
         {
+            bool open = flyShown; double at = stashOpen && stashScroll != null ? stashScroll.VerticalOffset : flyItem != null && flyScroll != null ? flyScroll.VerticalOffset : 0;
             Theme.Refresh();
             var wa = WF.Screen.FromHandle(hwnd).WorkingArea;
             scale = ScaleOf(wa);
             Build();
-            if (shown) { Screens.Fit(this, hwnd, scale); Height = wa.Height / scale; MoveTo(offset); }
+            if (shown) { Screens.Fit(this, hwnd, scale); Height = wa.Height / scale; Seat(); }
             panel.Height = flyout.Height = PanelHeight(wa);
             Glaze();
             RefreshMedia();
-            if (settingsOpen) ShowSettings(); else if (stashOpen) ShowStash(); else if (centerOpen) ShowCenter(); else if (launchOpen) ShowLauncher(); else if (skinFor != null) ShowSkin(skinFor); else if (flyItem != null) ShowFlyout(flyItem);
+            still = open; // it was there already
+            if (settingsOpen) ShowSettings(); else if (stashOpen) { if (open) stayAt = at; ShowStash(); } else if (centerOpen) ShowCenter(); else if (launchOpen) ShowLauncher(); else if (skinFor != null) ShowSkin(skinFor); else if (flyItem != null) ShowFlyout(flyItem, at);
+            still = false;
         }
 
         // ---------- liquid glass ----------
@@ -305,7 +285,7 @@ namespace EdgeDock
 
         void TakeBackdrop(System.Drawing.Rectangle wa)
         {
-            backdrop = Theme.Glass ? Glass.Capture(wa.Left, wa.Top, Math.Min(wa.Width, (int)((MaxWide + 372 + NavW + 60) * K)), wa.Height, scale) : null;
+            backdrop = Theme.Glass ? Glass.Capture(wa.Left, wa.Top, Math.Min(wa.Width, (int)((MaxWide + 372 + NavW + 60) * K)), wa.Height, scale, backdrop) : null;
         }
 
         void Glaze() { Glaze(panel, Gap, RailW + MainW); if (flyShown) Glaze(flyout, 2 * Gap + RailW + MainW, FlyW); }
@@ -345,21 +325,15 @@ namespace EdgeDock
             };
         }
 
-        // The shadow is a layer of its own, drawn once and kept. As an effect on the panel itself
-        // it would be blurred again on every scroll step and every hover.
+        // The shadow is a layer of its own, behind the panel.
         FrameworkElement Shadow(Border of)
         {
-            var b = new Border { CornerRadius = of.CornerRadius, Background = Theme.Dark ? Brushes.Black : Brushes.Gray, Margin = new Thickness(24), Effect = new DropShadowEffect { BlurRadius = 24, ShadowDepth = 3, Opacity = 0.28, Direction = 270 } };
-            var cut = new Grid { Children = { b } };
-            var g = new Grid // the kept picture is of the finished cut: cutting it again in every frame would halve the frame rate
+            var g = new Shade(of.CornerRadius.TopLeft, K, Theme.Dark)
             {
-                Width = of.Width + 48, Margin = new Thickness(of.Margin.Left - 24, -24, 0, -24), IsHitTestVisible = false, Children = { cut },
-                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, CacheMode = new BitmapCache { RenderAtScale = K }
+                Width = of.Width + 48, Margin = new Thickness(of.Margin.Left - 24, -24, 0, -24), IsHitTestVisible = false,
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center
             };
-            // Only what lies outside the panel, so that a see-through panel does not show its own shadow.
-            cut.SizeChanged += (s, e) => cut.Clip = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(-10, -10, cut.ActualWidth + 20, cut.ActualHeight + 20)),
-                new RectangleGeometry(new Rect(23.8, 23.8, Math.Max(0, cut.ActualWidth - 47.6), Math.Max(0, cut.ActualHeight - 47.6)), of.CornerRadius.TopLeft, of.CornerRadius.TopLeft));
-            b.SetBinding(HeightProperty, new System.Windows.Data.Binding("Height") { Source = of });
+            g.SetBinding(HeightProperty, new System.Windows.Data.Binding("Height") { Source = of, Converter = new Taller() });
             g.SetBinding(VisibilityProperty, new System.Windows.Data.Binding("Visibility") { Source = of });
             return g;
         }
@@ -383,7 +357,6 @@ namespace EdgeDock
             var root = new Grid { LayoutTransform = new ScaleTransform(Zoom, Zoom) };
             panel = Surface(RailW + MainW);
             panel.Margin = new Thickness(Gap, 0, 0, 0);
-            root.RenderTransform = slide;
             flyout = Surface(FlyW);
             flyout.Margin = new Thickness(Gap + RailW + MainW + Gap, 0, 0, 0);
             flyout.Visibility = Visibility.Collapsed; flyShown = false;
@@ -433,8 +406,9 @@ namespace EdgeDock
             DockPanel.SetDock(railBox, Dock.Left);
             dock.Children.Add(railBox); dock.Children.Add(main);
             panel.Child = dock;
-            root.Children.Add(flyShadow = Shadow(flyout)); root.Children.Add(panelShadow = Shadow(panel));
-            root.Children.Add(flyout); root.Children.Add(panel); root.Children.Add(Grips());
+            var was = flyout.Parent as Panel; if (was != null) was.Children.Remove(flyout);
+            flyHost = new Grid(); flyHost.Children.Add(flyShadow = Shadow(flyout)); flyHost.Children.Add(flyout);
+            root.Children.Add(flyHost); root.Children.Add(panelShadow = Shadow(panel)); root.Children.Add(panel); root.Children.Add(Grips());
             FitTiles();
             Content = root;
             mediaState = null; signature = null;
@@ -473,7 +447,7 @@ namespace EdgeDock
             string sig = s.Signature();
             snap = s;
             if (dragItem != null && (hold > 0 || Mouse.LeftButton == MouseButtonState.Pressed)) return; // do not redraw under a drag
-            if (slideClock != null) return;
+            if (moving) return;
             if (sig == signature) return;
             signature = sig;
             RebuildGrid();
@@ -565,6 +539,7 @@ namespace EdgeDock
                 Leave();
             }, menu);
             if (run == null) return;
+            if (!Store.C.NoPeek) AppPeekable(tile, run);
             // Something dragged here and held for a moment brings the program to the front.
             tile.AllowDrop = true;
             tile.DragOver += (s, e) => { e.Effects = DragDropEffects.None; e.Handled = true; Spring("app:" + run.Key, () => Native.Activate(run.Windows[0])); };
@@ -849,13 +824,21 @@ namespace EdgeDock
         void OpenFlyout(UIElement box, bool opening)
         {
             // A transparent fill makes the whole flyout accept drops.
-            flyout.Child = new Border { Background = Brushes.Transparent, Child = box };
+            Remember(); Hold();
+            var frame = new Border { Background = Brushes.Transparent, Child = box };
+            // Making the window wider draws it on the spot, so what is about to fly in has to be veiled before that.
+            var hide = !Moves || !shown || coming || still ? null : opening ? (UIElement)flyHost : former != null ? frame : null;
+            if (hide != null) hide.Opacity = 0.01;
+            flyout.Child = frame;
             flyout.Visibility = Visibility.Visible; flyShown = true;
             bool other = flyout.Width != FlyW;
+            if (other && former != null && former.Cover != null) former.Cover.Begin(true);
             if (other) { flyout.Width = FlyW; flyShadow.Width = FlyW + 48; Width = (RailW + MainW + FlyW + 60) * Zoom; }
             if (opening || other || flyout.Background == Theme.Panel) Glaze(flyout, 2 * Gap + RailW + MainW, FlyW);
             RebuildRail();
             Turn(opening, box as Panel);
+            if (hide != null && (flying == null || flying.All(e => VisualTreeHelper.GetParent(e) != hide))) hide.ClearValue(OpacityProperty);
+            Held();
         }
 
         void Reveal(string p) { Util.Start("explorer.exe", "/select,\"" + p + "\""); Leave(); }

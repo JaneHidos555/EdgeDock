@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -58,12 +58,13 @@ namespace EdgeDock
             var box = new DockPanel();
             double r = Math.Max(0, Store.C.Radius - 1);
             box.Children.Add(new Border { Width = NavW, Background = Theme.Rail, CornerRadius = new CornerRadius(r, 0, 0, r), Child = nav });
-            DockPanel.SetDock(head, Dock.Top); box.Children.Add(head);
+            var side = new DockPanel(); var right = new Grid(); right.Children.Add(side); box.Children.Add(right); // the part that changes with the category
+            DockPanel.SetDock(head, Dock.Top); side.Children.Add(head);
             var scroll = Scroll(p);
             double at = settingsScroll;
             scroll.Loaded += (s, e) => scroll.ScrollToVerticalOffset(at); // stay in place after a change
             scroll.ScrollChanged += (s, e) => { if (scroll.IsLoaded && e.VerticalChange != 0) settingsScroll = e.VerticalOffset; };
-            box.Children.Add(scroll);
+            side.Children.Add(scroll);
             OpenFlyout(box, opening);
         }
 

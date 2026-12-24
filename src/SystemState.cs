@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Management;
@@ -28,13 +28,25 @@ namespace EdgeDock
         [StructLayout(LayoutKind.Sequential)] struct POWER { public byte ac, flag, percent, saver; public int left, full; }
         [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus(out POWER p);
 
-        public static async Task<SystemState> Read()
+        // Asking Windows about radios and devices takes a while even to begin with, so none of it runs on the thread that draws.
+        public static Task<SystemState> Read() { return Task.Run(() => ReadAll()); }
+#if !WIN7
+        public static Task<int> ReadBluetooth()
+        {
+            return Task.Run(async () =>
+            {
+                foreach (var r in await Media.Wait(Radio.GetRadiosAsync())) if (r.Kind == RadioKind.Bluetooth) return r.State == RadioState.On ? 1 : 0;
+                return -1;
+            });
+        }
+#endif
+        static async Task<SystemState> ReadAll()
         {
             var s = new SystemState();
             await Task.Run(() =>
             {
                 POWER p;
-                if (GetSystemPowerStatus(out p)) { if ((p.flag & 128) == 0 && p.percent <= 100) s.Battery = p.percent; s.Charging = p.ac == 1; s.Saver = p.saver == 1; }
+                if (GetSystemPowerStatus(out p)) { if ((p.flag & 128) == 0 && p.percent <= 100) s.Battery = p.percent; s.Charging = p.ac == 1; s.Saver = p.saver == 1 || SaverSwitch.Now > 0; }
                 s.DarkMode = Reg(@"Themes\Personalize", "AppsUseLightTheme", 1) == 0;
                 s.IconsHidden = Reg(@"Explorer\Advanced", "HideIcons", 0) == 1;
                 Guard(() => Audio(v => { float f; v.GetMasterVolumeLevelScalar(out f); s.Volume = (int)Math.Round(f * 100); bool m; v.GetMute(out m); s.Muted = m; }));
@@ -109,37 +121,16 @@ namespace EdgeDock
             if (view != IntPtr.Zero) SendMessage(view, 0x111, new IntPtr(0x7402), IntPtr.Zero);
         }
 
+        public static void Loud(out int volume, out bool muted)
+        {
+            int n = -1; bool m = false;
+            Guard(() => Audio(a => { float f; a.GetMasterVolumeLevelScalar(out f); n = (int)Math.Round(f * 100); a.GetMute(out m); }));
+            volume = n; muted = m;
+        }
         public static void SetVolume(int v) { Guard(() => Audio(a => { var g = Guid.Empty; a.SetMasterVolumeLevelScalar(v / 100f, ref g); if (v > 0) a.SetMute(false, ref g); })); }
         public static void SetMute(bool m) { Guard(() => Audio(a => { var g = Guid.Empty; a.SetMute(m, ref g); })); }
 
-        // ---------- sound device ----------
-
-        [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class DeviceEnumerator { }
-        [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IDevices { void EnumAudioEndpoints(int flow, int mask, out IntPtr all); void GetDefaultAudioEndpoint(int flow, int role, out IDevice d); }
-        [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IDevice { void Activate(ref Guid iid, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
-        [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IVolume
-        {
-            void RegisterControlChangeNotify(IntPtr n); void UnregisterControlChangeNotify(IntPtr n); void GetChannelCount(out int n);
-            void SetMasterVolumeLevel(float db, ref Guid g); void SetMasterVolumeLevelScalar(float v, ref Guid g);
-            void GetMasterVolumeLevel(out float db); void GetMasterVolumeLevelScalar(out float v);
-            void SetChannelVolumeLevel(int c, float db, ref Guid g); void SetChannelVolumeLevelScalar(int c, float v, ref Guid g);
-            void GetChannelVolumeLevel(int c, out float db); void GetChannelVolumeLevelScalar(int c, out float v);
-            void SetMute([MarshalAs(UnmanagedType.Bool)] bool m, ref Guid g); void GetMute([MarshalAs(UnmanagedType.Bool)] out bool m);
-        }
-        static void Audio(Action<IVolume> use)
-        {
-            object e = new DeviceEnumerator(), o = null; IDevice d = null;
-            try
-            {
-                ((IDevices)e).GetDefaultAudioEndpoint(0, 1, out d);
-                var id = typeof(IVolume).GUID; d.Activate(ref id, 23, IntPtr.Zero, out o);
-                use((IVolume)o);
-            }
-            finally { if (o != null) Marshal.ReleaseComObject(o); if (d != null) Marshal.ReleaseComObject(d); Marshal.ReleaseComObject(e); }
-        }
+        static void Audio(Action<Sound.IVolume> use) { Sound.Master(use); }
     }
 
     // Runs the newest request and skips those that a faster mouse has already overtaken.

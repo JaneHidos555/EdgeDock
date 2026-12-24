@@ -11,8 +11,8 @@ namespace EdgeDock
     // by commands over the video cable (DDC/CI), which not every monitor understands.
     public class Display
     {
-        public string Id, Name = ""; public int Brightness = -1; public bool BuiltIn; // -1: cannot be set from here
-        internal IntPtr Monitor;
+        public string Id, Name = ""; public int Brightness = -1; public bool BuiltIn; public string Place = ""; // -1: cannot be set from here
+        internal IntPtr Monitor; int Slot; bool Main;
         readonly Newest queue = new Newest();
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -57,20 +57,26 @@ namespace EdgeDock
                 var i = new INFO { cb = Marshal.SizeOf(typeof(INFO)) };
                 if (!GetMonitorInfo(h, ref i)) return true;
                 var v = new DEVICE { cb = Marshal.SizeOf(typeof(DEVICE)) };
-                if (!EnumDisplayDevices(i.device, 0, ref v, 1)) return true;
+                bool first = (i.flags & 1) != 0;
+                for (int j = 0; EnumDisplayDevices(i.device, j, ref v, 1); j++, v = new DEVICE { cb = Marshal.SizeOf(typeof(DEVICE)) }) // several when they mirror each other
+                {
+                if ((v.flags & 1) == 0) continue;
                 // \\?\DISPLAY#ABC123#5&1&0&UID257#{…} is called DISPLAY\ABC123\5&1&0&UID257_0 by WMI.
                 var p = v.id.Split('#');
                 string id = p.Length > 2 ? "DISPLAY\\" + p[1] + "\\" + p[2] + "_0" : i.device;
                 Display d;
                 lock (all) if (!all.TryGetValue(id, out d)) all[id] = d = new Display { Id = id };
-                d.Monitor = h;
+                d.Monitor = h; d.Slot = j; d.Main = first;
                 string n; if (names.TryGetValue(id, out n)) d.Name = n;
                 int b; d.BuiltIn = levels.TryGetValue(id, out b);
                 d.Brightness = d.BuiltIn ? b : d.Ask();
                 res.Add(d);
+                }
                 return true;
             }, IntPtr.Zero);
-            return res;
+            bool apart = res.Select(d => d.Monitor).Distinct().Count() > 1;
+            foreach (var d in res) d.Place = !apart ? "" : d.Main ? "主屏" : "副屏";
+            return res.OrderBy(d => !d.Main).ToList();
         }
 
         static void Wmi(string query, Action<ManagementObject> each)
@@ -90,7 +96,8 @@ namespace EdgeDock
                 if (!GetNumberOfPhysicalMonitorsFromHMONITOR(Monitor, out n) || n == 0) return none;
                 var a = new PHYSICAL[n];
                 if (!GetPhysicalMonitorsFromHMONITOR(Monitor, n, a)) return none;
-                try { return use(a[0].h); } finally { foreach (var x in a) DestroyPhysicalMonitor(x.h); }
+                // Mirrored screens share one list; the one that answered last time comes first.
+                try { T r = none; foreach (var x in a.Skip(Slot).Concat(a.Take(Slot))) { r = use(x.h); if (!Equals(r, none) && !(r is Known && (r as Known).Value < 0)) break; } return r; } finally { foreach (var x in a) DestroyPhysicalMonitor(x.h); }
             }
         }
 
