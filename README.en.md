@@ -1,8 +1,8 @@
 https://github.com/user-attachments/assets/231b711f-3982-4fce-85de-90245630b6de
 
 <div align="center">
-  <h1>EdgeDock</h1>
-  <p>Keep apps, websites and files at the edge of your Windows desktop. Slide out the panel to switch windows, stash clipboard items or adjust volume and brightness.</p>
+  <h1>Portside</h1>
+  <p>Portside (formerly EdgeDock) is a left-side taskbar for Windows. Keep apps, websites and files at the edge of your Windows desktop. Slide out the panel to switch windows, stash clipboard items or adjust volume and brightness.</p>
   <p>
     <a href="https://github.com/user-attachments/assets/231b711f-3982-4fce-85de-90245630b6de">Watch demo</a> ·
     <a href="https://github.com/JaneHidos555/EdgeDock/releases/latest">Download</a> ·
@@ -22,13 +22,15 @@ https://github.com/user-attachments/assets/231b711f-3982-4fce-85de-90245630b6de
 
 ## Download and run
 
-Open the [latest release](https://github.com/JaneHidos555/EdgeDock/releases/latest). Choose the Windows x64 portable ZIP for Windows 10 or 11, or the ZIP marked `windows7` for Windows 7 SP1 x64. Extract the entire archive to a writable folder and run `EdgeDock.exe`. Requires .NET Framework 4.8.
+Open the [latest release](https://github.com/JaneHidos555/EdgeDock/releases/latest). Choose the Windows x64 portable ZIP for Windows 10 or 11, or the ZIP marked `windows7` for Windows 7 SP1 x64. Extract the entire archive to a writable folder and run `EdgeDock.exe`. The executable keeps its original name for compatibility with older versions. Requires .NET Framework 4.8.
 
 ## Features
 
 - **Edge panel** — Slide it out to open pinned apps, files and websites.
 - **Launcher** — Press **Alt + Q** to search, then **Enter** to launch.
-- **Stash** — Keep files and clipboard items close at hand.
+- **Stash** — Keep files and clipboard items close at hand. Choose where to store images and when to clear old items.
+- **App categories** — Right-click an app to change its category.
+- **Folders** — Paste a path and press Enter, search subfolders, or drag and paste files into the current folder.
 - **Selection** — Drag a selection box or use Ctrl or Shift to select multiple files.
 - **Appearance** — Customize themes, skins, shortcuts and transition speed, or disable animations.
 - **Window previews** — Hover over an app icon and click a preview to switch windows.
@@ -44,7 +46,7 @@ On 64-bit Windows 10 or 11, run PowerShell in the repository root.
 .\build.ps1
 ```
 
-Add `-Win7` for the Windows 7 build. The script uses the .NET Framework C# compiler and Windows Runtime metadata. EdgeDock stores settings and stashed content in `data/` next to the executable.
+Add `-Win7` for the Windows 7 build. The script uses the .NET Framework C# compiler and Windows Runtime metadata. Portside stores settings and stashed content in `data/` next to the executable.
 
 ## Feedback and license
 

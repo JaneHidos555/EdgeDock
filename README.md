@@ -1,8 +1,9 @@
 https://github.com/user-attachments/assets/231b711f-3982-4fce-85de-90245630b6de
 
 <div align="center">
-  <h1>EdgeDock</h1>
-  <p>把常用应用、网站和文件收在 Windows 屏幕边缘。滑出面板，切换窗口、暂存剪贴板内容，或随手调节音量和亮度。</p>
+  <h1>Portside</h1>
+  <p><strong>你的任务栏，靠左停。</strong></p>
+  <p>一款 Windows 左侧任务栏工具，原名 EdgeDock。把文件、常用网站和应用入口收在屏幕边缘，需要时呼出。</p>
   <p>
     <a href="https://github.com/user-attachments/assets/231b711f-3982-4fce-85de-90245630b6de">观看演示</a> ·
     <a href="https://github.com/JaneHidos555/EdgeDock/releases/latest">下载 Release</a> ·
@@ -22,19 +23,20 @@ https://github.com/user-attachments/assets/231b711f-3982-4fce-85de-90245630b6de
 
 ## 下载与运行
 
-从 [Releases](https://github.com/JaneHidos555/EdgeDock/releases/latest) 下载 Windows 10 / 11 64 位便携版（文件名带 `windows7` 的是 Windows 7 SP1 版），完整解压到有写入权限的文件夹，再双击 `EdgeDock.exe`。程序需要 .NET Framework 4.8。
+从 [Releases](https://github.com/JaneHidos555/EdgeDock/releases/latest) 下载 Windows 10 / 11 64 位便携版（文件名带 `windows7` 的是 Windows 7 SP1 版），完整解压到有写入权限的文件夹，再双击 `EdgeDock.exe`（程序文件暂时沿用旧名，方便旧版本自动更新）。程序需要 .NET Framework 4.8。
 
 ## 常用功能
 
 - **贴边面板**。从屏幕边缘呼出，集中打开常用入口。
-- **应用启动台**。按 **Alt + Q** 搜索应用，按 **Enter** 打开。
-- **文件和剪贴板暂存**。把稍后要用的内容放在面板里。
+- **应用启动台**。按 **Alt + Q** 搜索应用，按 **Enter** 打开。应用分成我的应用、游戏、Windows 自带和附带小工具，右键可以换一类。
+- **文件和剪贴板暂存**。把稍后要用的内容放在面板里；可以换存放位置，也可以自动清理旧内容。
 - **外观设置**。调整主题、皮肤和呼出快捷键。
-- **多选文件**。打开文件夹后，在空白处拖框，或用 Ctrl、Shift 点选。
+- **输入路径直接跳转**。在打开的文件夹上方粘贴路径，按 **Enter** 就到；也可以搜这个文件夹里的文件。
+- **直接管理文件夹**。把文件拖进打开的文件夹，或者复制、剪切、粘贴，和资源管理器互通；在空白处拖框，或用 Ctrl、Shift 可以多选。
 - **过渡动画**。滑动、淡入、缩放、回弹、上浮五种样式，快慢可调，也可以关闭。
 - **自动更新**。从本仓库的 Releases 检查和下载新版本，可以在「关于」页关闭。
-- **窗口预览**。将鼠标停在应用图标上，点击预览切换窗口。
-- **控制中心**。切换播放设备、调整应用音量，或用滚轮调节亮度。
+- **窗口预览**。鼠标悬停在应用图标上，点击预览切换窗口。
+- **控制中心**。切换播放设备、调整音量和亮度。
 - **用户交流群**。在「关于」页打开群二维码。
 
 ## 从源码构建
@@ -47,7 +49,7 @@ https://github.com/user-attachments/assets/231b711f-3982-4fce-85de-90245630b6de
 
 加上 `-Win7` 参数构建 Windows 7 版。
 
-构建脚本使用 Windows 的 .NET Framework C# 编译器及系统 Windows Runtime 元数据。程序使用同目录的 `data/` 保存本机设置和暂存内容。
+构建脚本使用 Windows 的 .NET Framework C# 编译器及系统 Windows Runtime 元数据。程序使用同目录的 `data/` 保存本机设置和暂存内容（暂存的图片可以在设置里换到别的位置）。
 
 ## 反馈和许可证
 
