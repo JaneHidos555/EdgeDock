@@ -31,6 +31,9 @@ Open the [latest release](https://github.com/JaneHidos555/EdgeDock/releases/late
 - **Stash** — Keep files and clipboard items close at hand. Choose where to store images and when to clear old items.
 - **App categories** — Right-click an app to change its category.
 - **Folders** — Paste a path and press Enter, search subfolders, or drag and paste files into the current folder.
+- **Image viewer** — Click a stashed image to open it full screen. Scroll to zoom, drag to pan and press Esc to return. Click outside the image on its card to copy it.
+- **Emoji tags** — Use the smiley to tag items and filter your stash. Expand the picker with **+** and drag favorites to the first row. The picker remembers your order.
+- **Undo** — Press **Ctrl + Z** to undo a rename, deletion, creation, copy or move in the panel.
 - **Selection** — Drag a selection box or use Ctrl or Shift to select multiple files.
 - **Appearance** — Customize themes, skins, shortcuts and transition speed, or disable animations.
 - **Window previews** — Hover over an app icon and click a preview to switch windows.
@@ -51,3 +54,4 @@ Add `-Win7` for the Windows 7 build. The script uses the .NET Framework C# compi
 ## Feedback and license
 
 [Report an issue](https://github.com/JaneHidos555/EdgeDock/issues) with your Windows version and steps to reproduce. The source code is available under the [MIT license](LICENSE).
+
