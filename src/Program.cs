@@ -7,7 +7,7 @@ using Microsoft.Win32;
 using WF = System.Windows.Forms;
 
 [assembly: AssemblyTitle("EdgeDock")]
-[assembly: AssemblyVersion("1.6.1.0")]
+[assembly: AssemblyVersion("1.6.2.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")] // turns on scaling per screen
 
 namespace EdgeDock

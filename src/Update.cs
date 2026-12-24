@@ -132,15 +132,27 @@ namespace EdgeDock
             if (n.Name != "EdgeDock" || Short(n.Version) != o.Version) throw new Plain("安装包里的程序版本不对，没有安装。");
         }
 
+        // A name for the old file. An earlier one may still be in use, for example by this very program if somebody has
+        // put a new file in its place while it was running; then it stays, and the next name is taken.
+        static string Free(string stem)
+        {
+            for (int n = 1; ; n++)
+            {
+                string f = stem + ".old" + (n == 1 ? "" : n.ToString()) + ".exe";
+                try { File.Delete(f); return f; }
+                catch (IOException) { if (n == 9) return f; }
+                catch (UnauthorizedAccessException) { if (n == 9) return f; }
+            }
+        }
+
         // Windows lets a running program be renamed, not replaced. The old file stays as a way back.
         public static bool Install(bool quiet)
         {
             string exe = Assembly.GetExecutingAssembly().Location;
-            string old = Path.Combine(Path.GetDirectoryName(exe), Path.GetFileNameWithoutExtension(exe) + ".old.exe");
+            string old = Free(Path.Combine(Path.GetDirectoryName(exe), Path.GetFileNameWithoutExtension(exe)));
             bool away = false, placed = false;
             try
             {
-                File.Delete(old);
                 File.Move(exe, old); away = true;
                 File.Move(Fresh, exe); placed = true;
                 Process.Start(new ProcessStartInfo(exe, "--updated " + Process.GetCurrentProcess().Id + (quiet ? " quiet" : "")) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) });
@@ -217,20 +229,28 @@ namespace EdgeDock
             Heading(p, "更新");
             var g = Group(p);
             Toggle(g, "自动更新", !c.NoUpdate, v => { c.NoUpdate = !v; if (v) { autoFailed = false; nextCheck = DateTime.UtcNow; } Store.Save(); ShowSettings(); },
-                "每 3 小时检查一次，在后台下载；面板收起 1 分钟没人用时自动安装并重启。关闭后只在这里手动检查。");
+                "每 3 小时检查一次，在后台下载；面板收起 1 分钟没人用时自动安装并重启。");
             string note; FrameworkElement act = null;
             switch (Updater.State)
             {
                 case Stage.Checking: note = "正在检查…"; break;
                 case Stage.Loading: note = "发现新版本 v" + Updater.Found + "，正在下载…"; break;
-                case Stage.Ready: note = "新版本 v" + Updater.Found + " 已下载好"; act = Act("安装并重启", () => Updater.Install(false)); break;
+                case Stage.Ready: note = "新版本 v" + Updater.Found + " 已下载好" + (editing != null || draft.Trim().Length > 0 ? "。暂存里还有没存的字，先处理好再安装。" : ""); act = Act("安装并重启", () => Updater.Install(false)); break;
                 case Stage.Failed: note = Updater.Error; act = CheckButton("重试"); break;
                 case Stage.Latest: note = "已是最新版本"; act = CheckButton("检查更新"); break;
-                default: note = "当前版本 " + Program.Version; act = CheckButton("检查更新"); break;
+                default: note = "当前版本 " + Program.Version + "，有新版本会直接安装并重启"; act = CheckButton("检查更新"); break;
             }
             Line(g, "检查更新", act, note);
             if (Updater.State == Stage.Failed) Line(g, "手动下载", Act("打开下载页", () => { Util.Start(Updater.Home + "/releases/latest"); Leave(); }), "下载后解压，用新的 EdgeDock.exe 换掉旧的，data 文件夹留着。");
         }
-        Border CheckButton(string text) { return Act(text, async () => { nextCheck = DateTime.UtcNow.AddHours(3); await Updater.Check(); }); }
+        Border CheckButton(string text) { return Act(text, CheckNow); }
+
+        // Asked for by hand: a new version goes in at once. Only something half written keeps it waiting for the button.
+        async void CheckNow()
+        {
+            nextCheck = DateTime.UtcNow.AddHours(3);
+            await Updater.Check();
+            if (Updater.State == Stage.Ready && editing == null && draft.Trim().Length == 0) autoFailed = !Updater.Install(false);
+        }
     }
 }
