@@ -118,6 +118,7 @@ namespace EdgeDock
         {
             if (!IsWindow(h)) return;
             if (IsIconic(h)) ShowWindow(h, 9);
+            Alerts.Expect(h);
             if (SetForegroundWindow(h) && GetForegroundWindow() == h) return;
             uint pid, me = GetCurrentThreadId(), other = GetWindowThreadProcessId(GetForegroundWindow(), out pid);
             if (other == 0 || other == me) return;

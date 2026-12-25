@@ -43,6 +43,7 @@ namespace EdgeDock
         public List<ZoneItem> Zones = new List<ZoneItem>();  // other places whose time is shown
         public Dictionary<string, ShelfItem> Faces = new Dictionary<string, ShelfItem>(); // own looks of programs, by their key
         public List<string> Muted = new List<string>();      // programs that do not call for attention
+        public List<string> TrayCalls = new List<string>(); // names of those that blink beside the clock: their buttons do not count
         public Dictionary<string, string> Alerted = new Dictionary<string, string>(); // those that have called so far, with their names
         public int StashWidth = 372;
         public bool QuickClose;                              // goes away with the click, not only when the mouse leaves

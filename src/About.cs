@@ -18,6 +18,8 @@ namespace EdgeDock
         // Newest first. Each line is a title and what it means for the user.
         static readonly string[][] Changes =
         {
+            new[] { "v1.9.6",
+                "没有消息不再乱弹提醒|窗口想到最前面却被系统拦下时，也会像来消息一样闪，以前会误弹。微信这类软件现在只认托盘图标闪动。" },
             new[] { "v1.9.5",
                 "其他地区的时间可以直接删|右键那个地区的时间，就能删除或改名，不用再去设置里找。" },
             new[] { "v1.9.4",

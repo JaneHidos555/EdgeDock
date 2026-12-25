@@ -36,7 +36,22 @@ namespace EdgeDock
         }
         [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
         public static void Blink(TrayIcon t) { Raise(t.Window, t); }
-        public static void Flash(IntPtr h) { Raise(h, null); }
+        public static void Flash(IntPtr h)
+        {
+            DateTime q; lock (expected) if (expected.TryGetValue(h, out q) && (DateTime.UtcNow - q).TotalSeconds < 10) return;
+            string exe = ExeOf(h); if (exe == null || Never(exe)) return;
+            Raise(h, null);
+        }
+        // Windows lets the button of a window blink seven times when it wanted to the front and was not allowed to. That is no message:
+        // not when this program asked for it, and not when a window has only just been opened.
+        static readonly Dictionary<IntPtr, DateTime> expected = new Dictionary<IntPtr, DateTime>();
+        public static void Expect(IntPtr h)
+        {
+            var now = DateTime.UtcNow;
+            lock (expected) { foreach (var old in expected.Where(x => (now - x.Value).TotalSeconds > 10).Select(x => x.Key).ToList()) expected.Remove(old); expected[h] = now; }
+        }
+        // Folders have nothing to tell.
+        public static bool Never(string exe) { return Named.Same(exe, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe")); }
         static void Raise(IntPtr h, TrayIcon t)
         {
             var r = Raised; if (r == null || Store.C.NoAlerts) return;
@@ -57,7 +72,7 @@ namespace EdgeDock
         async void Take(Alert a)
         {
             var old = alerts.FirstOrDefault(x => SameExe(x.Exe, a.Exe));
-            if (old != null) { old.Last = a.Last; if (a.Tray != null) old.Tray = a.Tray; else old.Window = a.Window; return; }
+            if (old != null) { old.Last = a.Last; if (a.Tray != null) { old.Tray = a.Tray; old.Window = IntPtr.Zero; TrayCalls(old.Name); } else if (old.Tray == null) old.Window = a.Window; return; } // the icon beside the clock knows when it is over
             // Put away while it was still blinking: only counts again after a pause.
             DateTime q; if (quiet.TryGetValue(a.Exe, out q)) { if ((a.Last - q).TotalSeconds < 5) { quiet[a.Exe] = a.Last; return; } quiet.Remove(a.Exe); }
             if (Store.C.Muted.Any(m => Named.Same(m, a.Exe)) || pendingAlerts.Contains(a.Exe)) return;
@@ -71,12 +86,14 @@ namespace EdgeDock
             }
             finally { pendingAlerts.Remove(a.Exe); }
             if (!Store.C.Alerted.ContainsKey(a.Exe) || Store.C.Alerted[a.Exe] != a.Name) { foreach (string gone in Store.C.Alerted.Keys.Where(x => Named.Same(x, a.Exe)).ToList()) Store.C.Alerted.Remove(gone); Store.C.Alerted[a.Exe] = a.Name; Store.Save(); }
+            if (a.Tray != null) TrayCalls(a.Name); else if (Store.C.TrayCalls.Contains(a.Name)) return; // says so beside the clock when there is something new
             if (Silent(a.Name)) return; // a helper of a program that was told to be quiet
             if (Store.C.NoAlerts || Calls(a.Exe) || SameExe(Alerts.ExeOf(Native.GetForegroundWindow()), a.Exe)) return;
             alerts.Add(a);
             if (alertTimer == null) { alertTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) }; alertTimer.Tick += (s, e) => CheckAlerts(); }
             alertTimer.Start(); AlertsChanged();
         }
+        static void TrayCalls(string name) { if (string.IsNullOrEmpty(name) || Store.C.TrayCalls.Contains(name)) return; Store.C.TrayCalls.Add(name); Store.Save(); }
         readonly HashSet<string> pendingAlerts = new HashSet<string>();
 
         // Runs only while there is one. Looked at, no longer blinking, or gone: then it is over.
@@ -149,13 +166,13 @@ namespace EdgeDock
             var l = new List<Caller>(); var c = Store.C; string me = System.Reflection.Assembly.GetEntryAssembly().Location;
             Action<string, string, string, bool> add = (exe, name, aumid, before) =>
             {
-                if (string.IsNullOrEmpty(exe) || string.IsNullOrWhiteSpace(name) || Named.Same(exe, me)) return;
+                if (string.IsNullOrEmpty(exe) || string.IsNullOrWhiteSpace(name) || Named.Same(exe, me) || Alerts.Never(exe)) return;
                 var a = l.FirstOrDefault(x => x.Name == name); if (a == null) l.Add(a = new Caller { Name = name, Exe = exe, Aumid = aumid });
                 a.Before |= before; a.All.Add(exe); if (c.Muted.Any(m => Named.Same(m, exe))) a.Off = true;
             };
             foreach (var r in snap.Apps) { string exe = r.Exe; if (Named.IsHost(exe) && string.IsNullOrEmpty(r.Aumid)) continue; add(exe, Named.Of(exe, 0, r.Aumid), r.Aumid, false); }
             foreach (var t in Tray.Icons()) { uint pid; Native.GetWindowThreadProcessId(t.Window, out pid); string exe = Named.PathOf(pid); if (exe != null) { string id = Named.AumidOf(pid); add(exe, Named.Of(exe, pid, id, t.Window), id, false); } }
-            foreach (var p in c.Alerted) add(p.Key, p.Value, null, true);
+            foreach (var p in c.Alerted) if (File.Exists(p.Key)) add(p.Key, p.Value, null, true);
             foreach (string m in c.Muted) if (!l.Any(a => a.All.Any(x => Named.Same(x, m)))) add(m, Named.Of(m), null, true);
             return l.OrderBy(a => a.Before ? 0 : 1).ThenBy(a => a.Name, StringComparer.CurrentCulture).ToList();
         }
