@@ -18,7 +18,8 @@ namespace EdgeDock
 {
     public class TrayIcon
     {
-        public string Key, Tip = "", App = ""; public IntPtr Window; public uint Id; public int Callback, Version, State; public Guid Guid;
+        public string Key, Tip = "", App = ""; public IntPtr Window; public uint Id; public int Callback, Version = -1, State; public Guid Guid; // Version: -1 as long as the program has not been heard to name one
+        public bool Silent { get { return Callback == 0; } } // is in the taskbar, but has never said how it wants to be told of a click
         public BitmapSource Image; public bool Blank; public DateTime Went, Blinks; // when it last disappeared, and when it was last seen to blink
     }
 
@@ -66,7 +67,7 @@ namespace EdgeDock
             lock (gate)
             {
                 icons.RemoveAll(i => !Native.IsWindow(i.Window)); // the program ended without tidying up
-                return icons.Where(i => { uint pid; Native.GetWindowThreadProcessId(i.Window, out pid); return pid != me && !BuiltIn.Contains(i.Guid.ToString().Substring(0, 8)) && (i.State & 1) == 0 && i.Image != null; })
+                return icons.Where(i => { uint pid; Native.GetWindowThreadProcessId(i.Window, out pid); return pid != me && !BuiltIn.Contains(i.Guid.ToString().Substring(0, 8)) && (i.State & 1) == 0 && (i.Image != null || (i.Image = FaceOf(i.Window)) != null); })
                     .OrderBy(i => i.App, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.Id).ToList();
             }
         }
@@ -148,7 +149,46 @@ namespace EdgeDock
         delegate bool Each(IntPtr h, IntPtr l);
         [DllImport("user32.dll")] static extern bool EnumWindows(Each e, IntPtr l);
         static bool There(IntPtr h, uint id, Guid g) { Native.RECT r; var i = new IDENT { window = h, id = id, guid = g }; i.size = Marshal.SizeOf(i); return Shell_NotifyIconGetRect(ref i, out r) == 0; }
-        static List<IntPtr> Tops() { var l = new List<IntPtr>(); EnumWindows((h, x) => { l.Add(h); return true; }, IntPtr.Zero); return l; }
+        // Also the windows that only receive messages: a call to everybody does not reach them.
+        static List<IntPtr> Tops()
+        {
+            var l = new List<IntPtr>(); EnumWindows((h, x) => { l.Add(h); return true; }, IntPtr.Zero);
+            IntPtr m = IntPtr.Zero; for (int n = 0; n < 5000 && (m = FindWindowEx(new IntPtr(-3), m, null, null)) != IntPtr.Zero; n++) l.Add(m);
+            return l;
+        }
+
+        // Some programs never announce their icon a second time: run as administrator they do not even hear the question. The icon is
+        // in the taskbar all the same, so it is shown here with the picture Windows has kept of it, and a click opens the program.
+        static void StandIn(IntPtr window, uint id, Guid g, byte[] picture)
+        {
+            if (window == IntPtr.Zero) return;
+            string key = g != Guid.Empty ? g.ToString() : window + "/" + id; BitmapSource face = null;
+            if (picture != null && picture.Length > 0) try { using (var s = new MemoryStream(picture)) { var f = BitmapFrame.Create(s, BitmapCreateOptions.None, BitmapCacheOption.OnLoad); f.Freeze(); if (!Empty(f)) face = f; } } catch (Exception) { }
+            var t = new TrayIcon { Key = key, App = AppOf(window), Window = window, Id = id, Guid = g, Image = face ?? FaceOf(window) }; if (t.Image == null) return;
+            lock (gate) { if (Known(key)) return; icons.Add(t); }
+            Notify();
+        }
+        static BitmapSource FaceOf(IntPtr window)
+        {
+            uint pid; Native.GetWindowThreadProcessId(window, out pid); string exe = Named.PathOf(pid); if (exe == null) return null;
+            try { using (var i = System.Drawing.Icon.ExtractAssociatedIcon(exe)) return i == null ? null : Picture(i.Handle); } catch (Exception) { return null; }
+        }
+        static void DropStandIns()
+        {
+            List<TrayIcon> l; lock (gate) l = icons.Where(i => i.Silent).ToList();
+            foreach (var t in l) if (!(t.Guid != Guid.Empty ? There(IntPtr.Zero, 0, t.Guid) : There(t.Window, t.Id, Guid.Empty))) { lock (gate) icons.Remove(t); Notify(); }
+        }
+        // Older systems keep no such list. There the usual numbers are tried with each window of the programs that have no icon here.
+        static void Search()
+        {
+            uint shell, me = (uint)System.Diagnostics.Process.GetCurrentProcess().Id; Native.GetWindowThreadProcessId(GetShellWindow(), out shell);
+            var has = new HashSet<uint> { shell, me }; lock (gate) foreach (var i in icons) { uint p; Native.GetWindowThreadProcessId(i.Window, out p); has.Add(p); }
+            foreach (var h in Tops())
+            {
+                uint pid; Native.GetWindowThreadProcessId(h, out pid); if (has.Contains(pid)) continue;
+                for (uint id = 0; id < 8; id++) if (There(h, id, Guid.Empty)) { StandIn(h, id, Guid.Empty, null); has.Add(pid); break; }
+            }
+        }
 
         static void Compare(bool first)
         {
@@ -156,9 +196,11 @@ namespace EdgeDock
             {
                 if (all == null) // older systems: everybody is asked a second time
                 {
-                    if (first) SendNotifyMessage(new IntPtr(0xFFFF), RegisterWindowMessage("TaskbarCreated"), IntPtr.Zero, IntPtr.Zero);
+                    if (first) { int m = RegisterWindowMessage("TaskbarCreated"); SendNotifyMessage(new IntPtr(0xFFFF), m, IntPtr.Zero, IntPtr.Zero); IntPtr h = IntPtr.Zero; for (int n = 0; n < 5000 && (h = FindWindowEx(new IntPtr(-3), h, null, null)) != IntPtr.Zero; n++) SendNotifyMessage(h, m, IntPtr.Zero, IntPtr.Zero); }
+                    else { DropStandIns(); Search(); }
                     return;
                 }
+                if (!first) DropStandIns();
                 uint shell, me = (uint)System.Diagnostics.Process.GetCurrentProcess().Id; Native.GetWindowThreadProcessId(GetShellWindow(), out shell);
                 var apps = Tops().GroupBy(h => { uint p; Native.GetWindowThreadProcessId(h, out p); return p; }).Where(g => g.Key != shell && g.Key != me)
                     .Select(g => new { Pid = g.Key, Name = AppOf(g.First()), Windows = g.ToList() }).Where(a => a.Name.Length > 0).ToLookup(a => a.Name, StringComparer.OrdinalIgnoreCase);
@@ -172,11 +214,16 @@ namespace EdgeDock
                         {
                             if (Known(g.ToString()) || !There(IntPtr.Zero, 0, g)) continue;
                             foreach (var a in from) Again(a.Pid, a.Windows);
+                            if (!first) { var a = from.FirstOrDefault(x => x.Windows.Any(Native.IsWindowVisible)) ?? from.First(); StandIn(a.Windows[0], 0, g, k.GetValue("IconSnapshot") as byte[]); }
                         }
                         else if (uid != null)
                         {
                             uint id = unchecked((uint)Convert.ToInt64(uid));
-                            foreach (var a in from) if (a.Windows.Any(h => !Known(h + "/" + id) && There(h, id, Guid.Empty))) Again(a.Pid, a.Windows);
+                            foreach (var a in from)
+                            {
+                                IntPtr at = a.Windows.FirstOrDefault(h => !Known(h + "/" + id) && There(h, id, Guid.Empty)); if (at == IntPtr.Zero) continue;
+                                Again(a.Pid, a.Windows); if (!first) StandIn(at, id, Guid.Empty, k.GetValue("IconSnapshot") as byte[]);
+                            }
                         }
                     }
             }
@@ -251,6 +298,7 @@ namespace EdgeDock
                 if (what == 1 && (flags & 3) != 3) { Again(hwnd); return false; } // a change of something not known yet, and not enough to show it
                 if (hwnd == IntPtr.Zero) return false;
                 t = new TrayIcon { Key = key, App = AppOf(hwnd) };
+                if (what == 1) Again(hwnd); // came in halfway: it says the rest when it announces itself once more
             }
             // With a GUID a program may leave out the window later on. It is still the one the icon was made with.
             if (hwnd != IntPtr.Zero) { t.Window = hwnd; t.Id = id; }
@@ -314,10 +362,59 @@ namespace EdgeDock
             Native.GetCursorPos(out clickedPoint); clickedAt = DateTime.Now; clicked = t.Key;
             uint pid; Native.GetWindowThreadProcessId(t.Window, out pid);
             AllowSetForegroundWindow(pid); // so that its window or menu may come to the front
+            if (t.Silent)
+            {
+                string own = Named.PathOf(pid); if (own != null) Show(own, IntPtr.Zero);
+                return;
+            }
+            if (t.Version < 0)
+            {
+                // Never heard which way it wants to be told: both. Each kind of program passes over the other form.
+                int up = right ? 0x205 : twice ? 0x203 : 0x202;
+                if (!twice) Native.PostMessage(t.Window, t.Callback, new IntPtr(t.Id), new IntPtr(right ? 0x204 : 0x201)); Native.PostMessage(t.Window, t.Callback, new IntPtr(t.Id), new IntPtr(up));
+                IntPtr place = new IntPtr((clickedPoint.Y << 16) | (clickedPoint.X & 0xFFFF)); int rest = (int)((t.Id & 0xFFFF) << 16);
+                if (!right && !twice) Native.PostMessage(t.Window, t.Callback, place, new IntPtr(rest | 0x400));
+                if (right)
+                {
+                    // Some know both forms and would open their menu twice: the other one only when no menu has come.
+                    string exe = Named.PathOf(pid); var seen = exe == null ? new HashSet<IntPtr>() : Seen(exe);
+                    System.Threading.Tasks.Task.Run(() => { Thread.Sleep(300); if (exe == null || seen.SetEquals(Seen(exe))) { AllowSetForegroundWindow(pid); Native.PostMessage(t.Window, t.Callback, place, new IntPtr(rest | 0x7B)); } });
+                }
+                return;
+            }
             if (right) { Send(t, 0x204); Send(t, 0x205); if (t.Version >= 3) Send(t, 0x7B); return; }
             Send(t, twice ? 0x203 : 0x201); Send(t, 0x202);
             if (t.Version >= 3) Send(t, 0x400);
         }
+
+        [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr h);
+        // The window of a program that can be seen, or else the program once more: most of them then show the window they have.
+        public static void Show(string exe, IntPtr window)
+        {
+            if (window == IntPtr.Zero || !Native.IsWindowVisible(window)) window = MainOf(exe);
+            if (window != IntPtr.Zero) { Native.Activate(window); return; }
+            try { using (System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true })) { } } catch (System.ComponentModel.Win32Exception) { }
+        }
+        static IntPtr MainOf(string exe)
+        {
+            IntPtr window = IntPtr.Zero;
+            EnumWindows((h, x) => { if (Native.IsWindowVisible(h) && GetWindowTextLength(h) > 0 && (Native.GetWindowLong(h, -20) & 0x80) == 0 && string.Equals(Alerts.ExeOf(h), exe, StringComparison.OrdinalIgnoreCase)) { window = h; return false; } return true; }, IntPtr.Zero);
+            return window;
+        }
+        public static bool HasWindow(string exe) { return MainOf(exe) != IntPtr.Zero; }
+        // Everything of a program that can be seen just now, menus and little windows too.
+        public static HashSet<IntPtr> Seen(string exe)
+        {
+            var l = new HashSet<IntPtr>(); var own = new Dictionary<uint, bool>();
+            EnumWindows((h, x) =>
+            {
+                if (!Native.IsWindowVisible(h) || Native.IsIconic(h)) return true;
+                uint p; Native.GetWindowThreadProcessId(h, out p); bool mine; if (!own.TryGetValue(p, out mine)) own[p] = mine = string.Equals(Named.PathOf(p), exe, StringComparison.OrdinalIgnoreCase);
+                if (mine) l.Add(h); return true;
+            }, IntPtr.Zero);
+            return l;
+        }
+        public static string ExeOf(TrayIcon t) { uint pid; return Native.GetWindowThreadProcessId(t.Window, out pid) == 0 ? null : Named.PathOf(pid); }
 
         static void Send(TrayIcon t, int message)
         {
@@ -392,11 +489,38 @@ namespace EdgeDock
             Ui.Tip(b, t.Tip, PlacementMode.Top);
             trayShown[t.Key] = new KeyValuePair<Image, TextBlock>(img, (TextBlock)((ToolTip)b.ToolTip).Content);
             b.MouseLeftButtonDown += (s, e) => { e.Handled = true; if (e.ClickCount == 2) Tray.Click(t, false, true); };
-            b.MouseLeftButtonUp += (s, e) => { e.Handled = true; if ((DateTime.Now - trayTwice).TotalMilliseconds > 400) Tray.Click(t, false, false); };
+            b.MouseLeftButtonUp += (s, e) => { e.Handled = true; if ((DateTime.Now - trayTwice).TotalMilliseconds > 400) Press(t); };
             b.PreviewMouseLeftButtonDown += (s, e) => { if (e.ClickCount == 2) trayTwice = DateTime.Now; };
             b.MouseRightButtonUp += (s, e) => { e.Handled = true; Tray.Click(t, true, false); };
             return b;
         }
         DateTime trayTwice;
+
+        // With these a click on the icon goes straight to what is new.
+        static readonly string[] Talkers = { "weixin", "wechat", "wxwork", "qq", "tim", "dingtalk", "feishu", "lark", "telegram" };
+        static bool Talks(string exe) { return exe != null && Talkers.Contains(Path.GetFileNameWithoutExtension(exe).ToLowerInvariant()); }
+
+        // A click has to do something. When the program stays as it was, it is brought by other means.
+        static readonly HashSet<string> deaf = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // showed nothing even then: it has nothing to show
+        async void Press(TrayIcon t)
+        {
+            string exe = Tray.ExeOf(t); var before = exe == null ? null : Tray.Seen(exe); Tray.Click(t, false, false);
+            if (exe == null || t.Silent || deaf.Contains(exe) || Alerts.Never(exe)) return;
+            DateTime at = DateTime.Now;
+            for (int n = 0; n < 12; n++)
+            {
+                await System.Threading.Tasks.Task.Delay(100);
+                if (trayTwice > at || SameExe(Alerts.ExeOf(Native.GetForegroundWindow()), exe) || !before.SetEquals(Tray.Seen(exe))) return;
+            }
+            if (before.Count > 0 && !Tray.HasWindow(exe)) return; // just a little bar that is always there
+            Tray.Show(exe, IntPtr.Zero);
+            await System.Threading.Tasks.Task.Delay(4000);
+            if (before.Count == 0 && Tray.Seen(exe).Count == 0) deaf.Add(exe);
+        }
+        static async System.Threading.Tasks.Task<bool> Came(string exe)
+        {
+            for (int n = 0; n < 12; n++) { await System.Threading.Tasks.Task.Delay(100); if (SameExe(Alerts.ExeOf(Native.GetForegroundWindow()), exe)) return true; }
+            return false;
+        }
     }
 }

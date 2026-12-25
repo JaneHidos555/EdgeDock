@@ -117,11 +117,16 @@ namespace EdgeDock
             alertWindow.Set(alerts, sc.WorkingArea, ScaleOf(sc.WorkingArea));
         }
 
-        public void Answer(Alert a)
+        public async void Answer(Alert a)
         {
             quiet[a.Exe] = DateTime.UtcNow; alerts.Remove(a); AlertsChanged();
-            if (a.Tray != null && Native.IsWindow(a.Tray.Window)) Tray.Click(a.Tray, false, false); // opens what is new, as it does beside the clock
-            else Native.Activate(a.Window);
+            var t = a.Tray != null && Native.IsWindow(a.Tray.Window) ? a.Tray : null; string main = Named.Main(a.Exe, a.Name);
+            // The icon beside the clock opens what is new, the window by itself only comes to the front. And it may be hidden.
+            if (t == null && (Talks(main) || Store.C.TrayCalls.Contains(a.Name) || !Native.IsWindowVisible(a.Window)))
+                t = Tray.Icons().FirstOrDefault(i => { string e = Tray.ExeOf(i); return SameExe(e, a.Exe) || SameExe(e, main); });
+            if (t == null) { Tray.Show(main, a.Window); return; }
+            string exe = Tray.ExeOf(t) ?? main; Tray.Click(t, false, false);
+            if (!t.Silent && !await Came(exe) && !SameExe(Alerts.ExeOf(Native.GetForegroundWindow()), a.Exe)) Tray.Show(exe, a.Window);
         }
         public void Drop(Alert a, bool mute)
         {

@@ -9,7 +9,7 @@ using WF = System.Windows.Forms;
 // The program is called Portside. Its file, assembly and repository keep the first name, EdgeDock: every version so far looks for these when it updates.
 [assembly: AssemblyTitle("Portside")]
 [assembly: AssemblyProduct("Portside")]
-[assembly: AssemblyVersion("1.9.6.0")]
+[assembly: AssemblyVersion("1.9.7.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")] // turns on scaling per screen
 
 namespace EdgeDock

@@ -13,7 +13,7 @@ namespace EdgeDock
     // Workspaces: buttons at the foot of the panel, a page with all of them and one for what is in each.
     public partial class PanelWindow
     {
-        StackPanel spaceFoot; Space space; bool spaceBusy; string spaceNote;
+        StackPanel spaceFoot; Space space; bool spaceBusy, spaceWriting; string spaceNote;
 
         FrameworkElement SpaceFoot() { spaceFoot = new StackPanel(); FillSpaces(); return spaceFoot; }
         void FillSpaces()
@@ -24,7 +24,7 @@ namespace EdgeDock
             foreach (var x in c.Spaces.Take(6))
             {
                 var s = x; var t = Ui.Text(s.Name, 12, Theme.Text); t.MaxWidth = 96;
-                var b = Ui.Hoverable(t, 9, Theme.Card); b.Padding = new Thickness(10, 4, 10, 5); b.Margin = new Thickness(2); b.Opacity = spaceBusy ? 0.5 : 1;
+                var b = Ui.Hoverable(t, 9, Theme.Card); b.Padding = new Thickness(10, 4, 10, 5); b.Margin = new Thickness(2); b.Opacity = spaceWriting ? 0.5 : 1;
                 Ui.Tip(b, "恢复「" + s.Name + "」：" + Describe(s), PlacementMode.Top); Ui.Click(b, () => RestoreSpace(s)); b.ContextMenu = SpaceMenu(s); chips.Children.Add(b);
             }
             if (chips.Children.Count > 0) spaceFoot.Children.Add(chips);
@@ -73,23 +73,28 @@ namespace EdgeDock
         }
         async Task<List<SpaceItem>> ReadSpace()
         {
-            spaceBusy = true; spaceNote = "正在记下现在的窗口，请先别动浏览器…"; SpacesChanged();
+            spaceBusy = spaceWriting = true; spaceNote = "正在记下现在的窗口，请先别动浏览器…"; SpacesChanged();
             try
             {
                 if (Apps.All.Count == 0) await Apps.Refresh();
                 var l = await scanner.Capture(); spaceNote = l.Count == 0 ? "现在没有打开的窗口" : null; return l.Count == 0 ? null : l;
             }
             catch (Exception e) { Util.Log(e); spaceNote = "没能保存：" + e.Message; return null; }
-            finally { spaceBusy = false; SpacesChanged(); }
+            finally { spaceBusy = spaceWriting = false; SpacesChanged(); }
         }
+        int spaceTurn; Space restoring;
         async void RestoreSpace(Space s, bool reopen = false)
         {
-            if (spaceBusy) return;
+            if (spaceWriting) return;
             if (s.Items.All(i => i.Out)) { Held(() => Ui.Say("「" + s.Name + "」里没有打开的项目。右键它，选「查看和修改内容」，把要恢复的打开。")); return; }
-            spaceBusy = true; spaceNote = "正在恢复「" + s.Name + "」…"; SpacesChanged(); Leave(); List<string> lost = null;
+            // The last one clicked is the one that is wanted.
+            int turn = ++spaceTurn; spaceNote = "正在恢复「" + s.Name + "」…";
+            if (restoring != null) { SpacesChanged(); Leave(); scanner.HaltRestore(); while (restoring != null) { await Task.Delay(15); if (turn != spaceTurn) return; } }
+            spaceBusy = true; restoring = s; SpacesChanged(); Leave(); List<string> lost = null;
             try { lost = await scanner.Restore(reopen ? new Space { Name = s.Name, Clear = s.Clear, Items = s.Items } : s); }
             catch (Exception e) { Util.Log(e); lost = new List<string> { e.Message }; }
-            finally { spaceBusy = false; spaceNote = null; SpacesChanged(); scanner.Wake(); }
+            finally { restoring = null; spaceBusy = turn != spaceTurn; if (!spaceBusy) spaceNote = null; SpacesChanged(); scanner.Wake(); }
+            if (turn != spaceTurn) return;
             if (lost == null)
             {
                 bool yes = false; Held(() => yes = Ui.Sure("恢复工作区", "「" + s.Name + "」里的窗口都已经关掉了。这次要重新打开吗？", "重新打开"));

@@ -250,7 +250,13 @@ namespace EdgeDock
 
         // Returns what did not come. Nothing is ever closed; what is open already is only put in its place.
         // Null: all of them are closed and are to stay so.
-        public Task<List<string>> Restore(Space s) { return Apart<List<string>>(() => { return Restore(s, h => true); }); }
+        public Task<List<string>> Restore(Space s) { 
+            halt = false;
+            return Apart<List<string>>(() => { try { return Restore(s, h => true); } catch (OperationCanceledException) { return new List<string>(); } });
+        }
+        // Another one is wanted now: this one is left as it is, whatever it was waiting for.
+        volatile bool halt; public void HaltRestore() { halt = true; }
+        void Pause(int ms) { var q = System.Diagnostics.Stopwatch.StartNew(); do { if (halt) throw new OperationCanceledException(); Thread.Sleep((int)Math.Max(1, Math.Min(15, ms - q.ElapsedMilliseconds))); } while (q.ElapsedMilliseconds < ms); }
         List<string> Restore(Space s, Func<IntPtr, bool> others)
         {
             s = new Space { Name = s.Name, Clear = s.Clear, Shut = s.Shut, Items = s.Items.Where(i => !i.Out).ToList() };
@@ -278,7 +284,8 @@ namespace EdgeDock
                     if (!at.ContainsKey(b.i) && !used.Contains(b.w.H)) take(b.i, b.w.H);
             }
             if (s.Shut) { if (at.Count == 0) return null; s.Items.RemoveAll(i => !at.ContainsKey(i)); apps.RemoveAll(i => !at.ContainsKey(i)); }
-            if (s.Clear) foreach (var w in open.Where(w => others(w.H) && !Floats(w.H) && !used.Contains(w.H) && !Native.IsIconic(w.H))) Native.Minimize(w.H);
+            var away = new List<IntPtr>();
+            if (s.Clear) foreach (var w in open.Where(w => others(w.H) && !Floats(w.H) && !used.Contains(w.H) && !Native.IsIconic(w.H))) { away.Add(w.H); Native.PostMessage(w.H, 0x112, new IntPtr(0xF020), IntPtr.Zero); }
 
             Func<List<IntPtr>> order = () => s.Items.Where(i => i.State != 2 && at.ContainsKey(i)).Select(i => at[i]).Distinct().ToList();
             Raise(order()); bool all = s.Items.All(i => at.ContainsKey(i)); // what is there already shows at once
@@ -286,7 +293,7 @@ namespace EdgeDock
             foreach (var i in apps.Where(x => !at.ContainsKey(x)))
             {
                 if (!asked.Add(i.Open)) continue; // a second window comes by itself or not at all
-                if (!Launch(i.Open, null)) { lost.Add(i.Name + "（打不开）"); at[i] = IntPtr.Zero; } Thread.Sleep(120);
+                if (!Launch(i.Open, null)) { lost.Add(i.Name + "（打不开）"); at[i] = IntPtr.Zero; } Pause(120);
             }
             Action look = () =>
             {
@@ -302,21 +309,22 @@ namespace EdgeDock
                 if (i.Kind == "web" ? !Launch(File.Exists(i.Exe) ? i.Exe : Path.GetFileName(i.Exe), args) : !Launch("explorer.exe", i.Open.StartsWith("::") ? "shell:" + i.Open : "\"" + i.Open + "\"")) { lost.Add(i.Name + "（打不开）"); return; }
                 for (int n = 0; n < 60 && !at.ContainsKey(i); n++)
                 {
-                    Thread.Sleep(200); look();
+                    Pause(200); look();
                     if (i.Kind == "folder") { var f = Folders().FirstOrDefault(x => string.Equals(x.Value, i.Open, StringComparison.OrdinalIgnoreCase)); if (f.Value != null) take(i, f.Key); }
                     else { var w = Windows().FirstOrDefault(x => !had.Contains(x.H) && !used.Contains(x.H) && Named.Same(x.Exe, i.Exe)); if (w != null) take(i, w.H); }
                 }
                 if (!at.ContainsKey(i)) lost.Add(i.Name + "（没等到窗口）");
             };
             foreach (var i in s.Items.Where(x => (x.Kind == "web" || x.Kind == "folder") && !at.ContainsKey(x)).ToList()) bring(i);
-            for (int n = 0; n < 80 && apps.Any(i => !at.ContainsKey(i)); n++) { Thread.Sleep(250); look(); if (n > 24 && apps.Where(i => !at.ContainsKey(i)).All(i => at.Any(x => x.Key != i && x.Key.Kind == "app" && x.Key.Open == i.Open))) break; }
+            for (int n = 0; n < 80 && apps.Any(i => !at.ContainsKey(i)); n++) { Pause(250); look(); if (n > 24 && apps.Where(i => !at.ContainsKey(i)).All(i => at.Any(x => x.Key != i && x.Key.Kind == "app" && x.Key.Open == i.Open))) break; }
             foreach (var g in apps.Where(i => !at.ContainsKey(i)).GroupBy(i => i.Name)) lost.Add(g.Key + (at.Any(x => x.Key.Kind == "app" && x.Key.Open == g.First().Open) ? "（只开了一个窗口）" : "（没等到窗口）"));
 
             // Many programs go to a place of their own right after they have opened: look again, twice.
-            for (int n = 0; n < 2; n++) { Thread.Sleep(n == 0 ? 500 : 900); foreach (var x in at.Where(x => x.Value != IntPtr.Zero)) if (!InPlace(x.Key, x.Value)) Put(x.Key, x.Value); }
+            for (int n = 0; n < 2; n++) { Pause(n == 0 ? 500 : 900); foreach (var x in at.Where(x => x.Value != IntPtr.Zero)) if (!InPlace(x.Key, x.Value)) { all = false; Put(x.Key, x.Value); }
+                if (n == 0) foreach (var h in away) if (Native.IsWindow(h) && Native.IsWindowVisible(h) && !Native.IsIconic(h)) ShowWindowAsync(h, 7); } // draws its frame itself and did not listen
             // A browser asked while it is still closing takes the window down with it: once more.
-            foreach (var i in at.Where(x => x.Value != IntPtr.Zero && !Native.IsWindow(x.Value)).Select(x => x.Key).ToList()) { at.Remove(i); if (s.Shut) continue; if (i.Kind == "app") lost.Add(i.Name + "（窗口又关掉了）"); else { bring(i); IntPtr h; Thread.Sleep(700); if (at.TryGetValue(i, out h)) { if (!Native.IsWindow(h)) lost.Add(i.Name + "（窗口又关掉了）"); else if (!InPlace(i, h)) Put(i, h); } } }
-            Thread.Sleep(150); foreach (var x in at.Where(x => x.Value != IntPtr.Zero && !InPlace(x.Key, x.Value) && Native.IsWindow(x.Value))) if (!Resized(x.Key, x.Value)) lost.Add(x.Key.Name + "（位置没能改，可能是用管理员身份打开的）");
+            foreach (var i in at.Where(x => x.Value != IntPtr.Zero && !Native.IsWindow(x.Value)).Select(x => x.Key).ToList()) { at.Remove(i); if (s.Shut) continue; if (i.Kind == "app") lost.Add(i.Name + "（窗口又关掉了）"); else { bring(i); IntPtr h; Pause(700); if (at.TryGetValue(i, out h)) { if (!Native.IsWindow(h)) lost.Add(i.Name + "（窗口又关掉了）"); else if (!InPlace(i, h)) Put(i, h); } } }
+            Pause(150); foreach (var x in at.Where(x => x.Value != IntPtr.Zero && !InPlace(x.Key, x.Value) && Native.IsWindow(x.Value))) if (!Resized(x.Key, x.Value)) lost.Add(x.Key.Name + "（位置没能改，可能是用管理员身份打开的）");
             if (!all) Raise(order()); // new ones came in between
             return lost;
         }
