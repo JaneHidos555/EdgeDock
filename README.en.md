@@ -26,6 +26,10 @@ Open the [latest release](https://github.com/JaneHidos555/EdgeDock/releases/late
 
 ## Features
 
+- **Workspaces** — Save apps, websites, folders and window positions together. Choose whether to reopen closed windows for each workspace.
+- **World clocks** — Right-click a city clock to rename or remove it.
+- **Alerts** — Click the card at the left edge of the screen to open the app requesting attention.
+- **Custom shortcuts** — Distinguish icons with colors, symbols or text and choose a browser for each website.
 - **Edge panel** — Slide it out to open pinned apps, files and websites.
 - **Launcher** — Press **Alt + Q** to search, then **Enter** to launch.
 - **Stash** — Keep files and clipboard items close at hand. Choose where to store images and when to clear old items.
@@ -54,4 +58,5 @@ Add `-Win7` for the Windows 7 build. The script uses the .NET Framework C# compi
 ## Feedback and license
 
 [Report an issue](https://github.com/JaneHidos555/EdgeDock/issues) with your Windows version and steps to reproduce. The source code is available under the [MIT license](LICENSE).
+
 
