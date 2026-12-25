@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -16,15 +16,33 @@ namespace EdgeDock
         static readonly string[] Tints = { "#F5B83D", "#F2874B", "#E5605E", "#E67FA5", "#9C7BD8", "#5B8DEF", "#38A9C9", "#3FAE7A", "#8DB84A", "#A98467", "#7D8794", "#3B3F46" };
         static readonly string[] Signs = { "\uE8A5", "\uE82D", "\uE7BE", "\uE70F", "\uE8B9", "\uE714", "\uE8D6", "\uE943", "\uE896", "\uE74E", "\uE821", "\uE80F", "\uE77B", "\uE716", "\uE8BD", "\uE715", "\uE787", "\uE734", "\uEB51", "\uE7FC", "\uE719", "\uE9D9", "\uE8C7", "\uE72E" };
 
+        // Programs can have such a look too. Only a colour: their own icon on a coloured plate, so that three alike can be told apart.
+        static bool IsApp(ShelfItem it) { return Store.C.Faces.ContainsValue(it); }
+        FrameworkElement AppFace(string key, string icon, double size)
+        {
+            ShelfItem it;
+            if (key != null && Store.C.Faces.TryGetValue(key, out it) && Dressed(it)) return Face(it, size);
+            var i = Ui.Img(size); Icons.Shell(i, icon); return i;
+        }
+        void DressApp(string key, string icon, string name)
+        {
+            foreach (string k in Store.C.Faces.Where(x => !Dressed(x.Value)).Select(x => x.Key).ToList()) Store.C.Faces.Remove(k); // looked at, but nothing chosen
+            ShelfItem it;
+            if (!Store.C.Faces.TryGetValue(key, out it)) Store.C.Faces[key] = it = new ShelfItem();
+            it.Path = icon; it.Name = name; ShowSkin(it);
+        }
+        static readonly System.Collections.Generic.Dictionary<string, ImageSource> ownPictures = new System.Collections.Generic.Dictionary<string, ImageSource>();
+
         static bool Dressed(ShelfItem it) { return it.Tint != null || it.Sign != null || PictureOf(it) != null; }
         static string PictureOf(ShelfItem it) { return it.Picture == null ? null : System.IO.Path.Combine(Store.Dir, "icons", it.Picture); }
 
         FrameworkElement Face(ShelfItem it, double size)
         {
             string pic = PictureOf(it);
-            if (pic != null && File.Exists(pic))
+            if (pic != null)
             {
-                var src = Icons.Decode(File.ReadAllBytes(pic));
+                ImageSource src;
+                if (!ownPictures.TryGetValue(pic, out src)) ownPictures[pic] = src = File.Exists(pic) ? Icons.Decode(File.ReadAllBytes(pic)) : null; // the list is drawn often
                 if (src != null)
                     return new Border { Width = size, Height = size, CornerRadius = new CornerRadius(size * 0.22), Background = new ImageBrush(src) { Stretch = Stretch.UniformToFill } };
             }
@@ -47,6 +65,10 @@ namespace EdgeDock
                 g.Children.Add(new System.Windows.Shapes.Path { Data = Geometry.Parse("M4,21 A3,3 0 0 1 7,18 H41 A3,3 0 0 1 44,21 V37 A4,4 0 0 1 40,41 H8 A4,4 0 0 1 4,37 Z"), Fill = new LinearGradientBrush(Mix(c, Colors.White, 0.22), c, 90) });
             }
             else g.Children.Add(new Border { Margin = new Thickness(5), CornerRadius = new CornerRadius(10), Background = new LinearGradientBrush(Mix(c, Colors.White, 0.22), c, 90) });
+            if (it.Sign == null && IsApp(it))
+            {
+                var i = Ui.Img(27); Icons.Shell(i, it.Path); g.Children.Add(i);
+            }
             if (it.Sign != null)
             {
                 bool glyph = it.Sign.Length == 1 && it.Sign[0] >= '\uE000' && it.Sign[0] <= '\uF8FF';
@@ -64,12 +86,14 @@ namespace EdgeDock
 
         void ShowSkin(ShelfItem it)
         {
-            if (!Store.C.Shelf.Contains(it)) { CloseFlyout(); return; }
+            bool app = IsApp(it);
+            if (!app && !Store.C.Shelf.Contains(it)) { CloseFlyout(); return; }
             bool opening = !flyShown;
             double at = skinFor == it && flyScroll != null ? flyScroll.VerticalOffset : 0;
             flyItem = skinFor = it; settingsOpen = stashOpen = centerOpen = launchOpen = false;
             var p = new StackPanel { Margin = new Thickness(14, 0, 14, 16) };
             Action done = SaveShelf;
+            if (app) done = () => { Store.Save(); signature = null; Apply(snap); ShowSkin(it); };
 
             var show = new StackPanel { Margin = new Thickness(0, 6, 0, 2) };
             var face = Face(it, 76); face.HorizontalAlignment = HorizontalAlignment.Center; show.Children.Add(face);
@@ -114,9 +138,9 @@ namespace EdgeDock
                 var d = new Microsoft.Win32.OpenFileDialog { Title = "选择图片", Filter = "图片|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.ico;*.webp" };
                 if (d.ShowDialog() == true && !TakePicture(it, d.FileName)) Ui.Say("这张图片打不开，换一张试试。"); else done();
             }));
-            if (!it.IsGroup) Link(g, "\uE8AC", "改显示的名字…", () => RenameShelf(it));
+            if (!it.IsGroup && !app) Link(g, "\uE8AC", "改显示的名字…", () => RenameShelf(it));
             if (Dressed(it)) Link(g, "\uE72C", "恢复原来的图标", () => { DropPicture(it); it.Tint = it.Sign = null; done(); });
-            Toggle(g, "图标下面显示名字", Store.C.ShelfNames, v => { Store.C.ShelfNames = v; done(); });
+            if (!app) Toggle(g, "图标下面显示名字", Store.C.ShelfNames, v => { Store.C.ShelfNames = v; done(); });
 
             var head = new DockPanel { Margin = new Thickness(18, 14, 12, 4) };
             var close = Ui.Button("\uE711", "关闭", CloseFlyout, 30, 12); DockPanel.SetDock(close, Dock.Right);
@@ -158,6 +182,7 @@ namespace EdgeDock
         static void DropPicture(ShelfItem it)
         {
             string f = PictureOf(it); it.Picture = null;
+            if (f != null) ownPictures.Remove(f);
             if (f != null) try { File.Delete(f); } catch (IOException) { }
         }
     }

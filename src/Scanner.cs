@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -13,7 +13,7 @@ namespace EdgeDock
 {
     public class Row
     {
-        public string Title, Time, Icon, Glyph; public bool Active; public Action Open;
+        public string App; public string Title, Time, Icon, Glyph; public bool Active; public Action Open;
         public Action Close;  // for browser tabs
         public IntPtr Peek;   // window whose picture shows this row: itself, or the browser when the tab is in front
         public string Shot;   // under what name its last picture is kept
@@ -25,12 +25,15 @@ namespace EdgeDock
         public string Id;    // the tab or window behind it, only valid while it is open
         public string Home;  // the section it belongs to by itself
     }
-    public class Section { public string Title, Icon, Kind; public List<Row> Rows = new List<Row>(); }
+    public class Section { public string Title, Icon, Kind, App; // App: key of the program
+        public List<Row> Rows = new List<Row>(); }
     public class RunningApp { public string Key, Name, Exe, Aumid; public List<IntPtr> Windows = new List<IntPtr>(); }
     public class Snapshot
     {
         public List<RunningApp> Apps = new List<RunningApp>();
         public List<Section> Sections = new List<Section>();
+        // Which programs run and with which windows: all the icons depend on.
+        public string AppSignature() { return string.Join(";", Apps.Select(a => a.Key + "|" + string.Join(",", a.Windows))); }
         public string Signature()
         {
             var s = new StringBuilder();
@@ -46,11 +49,12 @@ namespace EdgeDock
 
     // Collects open windows, browser tabs, ChatGPT conversations and Obsidian notes.
     // Everything is read locally through Windows; nothing leaves the machine.
-    public class Scanner
+    public partial class Scanner
     {
         class Win { public IntPtr H; public string Title, Exe, Aumid, Proc; public uint Pid; }
         class Item { public string Title, Id; public bool Selected; public AutomationElement El; }
 
+        public static bool IsBrowser(string exe) { return exe != null && Browsers.Contains(Path.GetFileNameWithoutExtension(exe).ToLowerInvariant()); }
         static readonly string[] Browsers = { "chrome", "msedge", "brave", "firefox", "vivaldi", "opera" };
         static readonly Regex TabNoise = new Regex(@" - (高?内存用量|内存使用量|(High )?[Mm]emory usage).*$");
 
@@ -132,7 +136,7 @@ namespace EdgeDock
             {
                 var first = g.First();
                 string icon = IconPath(first);
-                var sec = new Section { Title = AppName(first), Icon = icon, Kind = Browsers.Contains(first.Proc) ? "browser" : first.Proc == "chatgpt" ? "chat" : "note" };
+                var sec = new Section { Title = AppName(first), Icon = icon, App = Util.AppKey(first.Exe, first.Aumid), Kind = Browsers.Contains(first.Proc) ? "browser" : first.Proc == "chatgpt" ? "chat" : "note" };
                 foreach (var w in g.OrderBy(x => x.H.ToInt64()))
                 {
                     IntPtr h = w.H; List<Item> list;
@@ -155,7 +159,7 @@ namespace EdgeDock
                 {
                     IntPtr h = w.H;
                     string key = w.Proc == "explorer" ? "win:explorer|" + w.Title : "win:" + Util.AppKey(w.Exe, w.Aumid);
-                    other.Rows.Add(new Row { Title = w.Title, Key = key, Id = "w" + h, Window = h, Peek = h, Shot = "w" + h, Ai = w.Proc == "claude" || w.Proc == "chatgpt", Icon = icon, Active = h == lastFg, Open = () => Native.Activate(h) });
+                    other.Rows.Add(new Row { Title = w.Title, Key = key, Id = "w" + h, Window = h, Peek = h, Shot = "w" + h, Ai = w.Proc == "claude" || w.Proc == "chatgpt", Icon = icon, App = Util.AppKey(w.Exe, w.Aumid), Active = h == lastFg, Open = () => Native.Activate(h) });
                 }
             }
             if (other.Rows.Count > 0) s.Sections.Add(other);

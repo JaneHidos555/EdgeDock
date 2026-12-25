@@ -295,8 +295,8 @@ namespace EdgeDock
             DockPanel.SetDock(tools, Dock.Right);
             if (StashStore.Items.Count > 0) tools.Children.Add(Ui.Button("\uE74D", "清空这个对话", ClearStash));
             tools.Children.Add(Ui.Button("\uE713", "占用、清理和存放位置", () => { settingsPage = 5; settingsScroll = 0; ShowSettings(); }));
-            var pin = Ui.Button(pinned ? "\uE77A" : "\uE718", pinned ? "取消固定" : "固定，不自动收起", () => { pinned = !pinned; Stay(); ShowStash(); });
-            if (pinned) pin.Background = Theme.Active;
+            var pin = Ui.Button(stashPinned ? "\uE77A" : "\uE718", stashPinned ? "取消固定" : "固定暂存：鼠标移开后只留下它", PinStash);
+            if (stashPinned) pin.Background = Theme.Active;
             tools.Children.Add(pin); tools.Children.Add(Ui.Button("\uE711", "关闭", CloseFlyout, 30, 12));
             head.Children.Add(tools); head.Children.Add(Ui.Text("暂存", 15, Theme.Text, true));
 
@@ -605,6 +605,7 @@ namespace EdgeDock
             var m = Menu();
             if (large != null) m.Items.Add(Ui.Item("放大查看", () => ViewPicture(i.File)));
             m.Items.Add(Ui.Item("复制", () => CopyStash(i)));
+            if (i.File != null && StashStore.IsPicture(i.File)) m.Items.Add(Ui.Item("复制成文件（贴到资源管理器）", () => CopyStashFile(i)));
             if (i.Text != null) m.Items.Add(Ui.Item("编辑", () => Edit(i)));
             if (link || i.File != null) m.Items.Add(Ui.Item("打开", open));
             if (i.File != null) m.Items.Add(Ui.Item("打开所在位置", () => Reveal(i.File)));

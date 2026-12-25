@@ -20,11 +20,15 @@ namespace EdgeDock
         IEnumerable<Border> Tiles { get { return pickBody == null ? Enumerable.Empty<Border>() : pickBody.Children.OfType<Border>(); } }
         // In the order they are shown.
         string[] Picked { get { return Tiles.Select(b => (string)b.Tag).Where(picked.Contains).ToArray(); } }
+        bool twice; // the press was the second of a double click
+        void Choose(string p) { picked.Clear(); picked.Add(p); pickAnchor = p; ShowPicks(); }
+        void Clicked(string p) { if (twice) { twice = false; ClearPicks(); OpenHere(p); } else { Choose(p); FocusFolder(); } }
         static bool Pressed(int key) { return Native.GetAsyncKeyState(key) < 0; } // the panel rarely has the keyboard, so Windows is asked
 
         void PaintPick(Border b)
         {
             bool on = picked.Contains((string)b.Tag);
+            b.BorderBrush = on ? Theme.Accent : Brushes.Transparent;
             if (on) b.Background = Theme.Active;
             else if (b.Background == Theme.Active) b.Background = Brushes.Transparent;
         }
@@ -124,7 +128,7 @@ namespace EdgeDock
 
             host.PreviewMouseLeftButtonDown += (s, e) =>
             {
-                Border tile = null;
+                Border tile = null; twice = e.ClickCount == 2;
                 for (var x = e.OriginalSource as DependencyObject; x != null && x != host; x = x is Visual ? VisualTreeHelper.GetParent(x) : LogicalTreeHelper.GetParent(x))
                     if (x == noteView) return; else if (x is Border && VisualTreeHelper.GetParent(x) == body) tile = (Border)x;
                 pressed = tile == null ? null : (string)tile.Tag;
@@ -162,7 +166,7 @@ namespace EdgeDock
                 if (!down) return;
                 e.Handled = true; bool drew = drawing;
                 host.ReleaseMouseCapture();
-                if (drew || pressed == null || ctrl || shift) FocusFolder();
+                if (drew || pressed == null || ctrl || shift) { twice = false; FocusFolder(); }
                 if (drew) return;
                 if (pressed == null) { if (!ctrl && !shift) ClearPicks(); return; }
                 if (shift)
@@ -174,7 +178,7 @@ namespace EdgeDock
                     if (pickAnchor == null) pickAnchor = pressed;
                 }
                 else if (ctrl) { if (!picked.Remove(pressed)) picked.Add(pressed); pickAnchor = pressed; }
-                else { ClearPicks(); OpenHere(pressed); return; }
+                else { Clicked(pressed); return; }
                 ShowPicks();
             };
             host.LostMouseCapture += (s, e) =>

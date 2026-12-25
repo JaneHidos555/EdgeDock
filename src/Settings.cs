@@ -82,7 +82,8 @@ namespace EdgeDock
             keys = Pill(KeyName(c.AppMods, c.AppKey) + (c.AppKey != 0 && !AppKeyWorks ? "（被占用）" : ""));
             Ui.Click(keys, () => AskHotkey(true)); Line(g, "启动台快捷键", keys);
             Toggle(g, "点开东西后马上收起", c.QuickClose, v => { c.QuickClose = v; Store.Save(); ShowSettings(); }, c.QuickClose ? null : "现在点完会留着，鼠标移开才收起。");
-            Toggle(g, "悬停时预览窗口", !c.NoPeek, v => { c.NoPeek = !v; Store.Save(); Relayout(); });
+            Toggle(g, "悬停列表时预览窗口", !c.NoPeek, v => { c.NoPeek = !v; Store.Save(); Relayout(); });
+            Toggle(g, "悬停应用图标时预览窗口", !c.NoAppPeek, v => { c.NoAppPeek = !v; Store.Save(); Relayout(); });
             Toggle(g, "固定面板，不自动收起", pinned, v => { pinned = v; ShowSettings(); });
             Toggle(g, "滑出时同时打开暂存", c.OpenStash, v => { c.OpenStash = v; Changed(); });
 
@@ -94,6 +95,8 @@ namespace EdgeDock
                 Choice(g, "样式", MotionNames, Look, i => { c.Motion = i; Store.Save(); Rehearse(); });
                 Choice(g, "快慢", PaceNames, c.Pace, i => { c.Pace = i; Store.Save(); Rehearse(); });
             }
+
+            AlertSettings(p);
 
             Heading(p, "系统");
             g = Group(p);
@@ -110,10 +113,13 @@ namespace EdgeDock
             Block(g, "控制中心", "center");
             Block(g, "系统托盘图标", "tray");
             Block(g, "任务管理器小组件", "perf");
+            Block(g, "工作区", "spaces");
             Toggle(g, "文件架图标下面显示名字", Store.C.ShelfNames, v => { Store.C.ShelfNames = v; Changed(); RebuildRail(); });
 #if !WIN7
             Part(g, "正在播放的音乐", "media");
 #endif
+
+            ZoneSettings(p);
 
             Heading(p, "列表里的内容");
             g = Group(p);
@@ -133,9 +139,10 @@ namespace EdgeDock
             foreach (var x in c.Sites)
             {
                 var s = x;
-                Entry(g, s.Name, () => EditSite(s), () => { c.Sites.Remove(s); Changed(); });
+                Entry(g, s.Name, () => EditSite(s), () => { c.Sites.Remove(s); Changed(); }, BrowserPick(s));
             }
             Link(g, "\uE710", "添加网站…", () => EditSite(null));
+            Line(g, "默认用哪个浏览器", BrowserPick(null));
 
             Heading(p, "应用");
             g = Group(p);
@@ -216,7 +223,7 @@ namespace EdgeDock
             Line(g, label, new Border { Background = Theme.Well, CornerRadius = new CornerRadius(9), Padding = new Thickness(2), Child = row });
         }
 
-        static void Toggle(Panel g, string label, bool on, Action<bool> set, string note = null)
+        static DockPanel Toggle(Panel g, string label, bool on, Action<bool> set, string note = null)
         {
             // Off is an outline, on is filled: told apart by more than the colour.
             double k = on ? 14 : 12;
@@ -224,7 +231,7 @@ namespace EdgeDock
             var sw = new Border { Width = 40, Height = 20, CornerRadius = new CornerRadius(10), Background = on ? Theme.Accent : Theme.Well, BorderBrush = on ? Theme.Accent : Theme.Track, BorderThickness = new Thickness(1), Child = knob };
             var d = Line(g, label, sw, note);
             d.Background = Brushes.Transparent; // the whole line is clickable
-            Ui.Click(d, () => set(!on));
+            Ui.Click(d, () => set(!on)); return d;
         }
 
         void Part(Panel g, string label, string part)
@@ -237,9 +244,10 @@ namespace EdgeDock
             });
         }
 
-        static void Entry(Panel g, string name, Action edit, Action remove)
+        static void Entry(Panel g, string name, Action edit, Action remove, FrameworkElement more = null)
         {
             var b = new StackPanel { Orientation = Orientation.Horizontal };
+            if (more != null) { more.Margin = new Thickness(0, 0, 4, 0); b.Children.Add(more); }
             if (edit != null) b.Children.Add(Ui.Button("\uE70F", "编辑", edit, 28, 12));
             b.Children.Add(Ui.Button("\uE711", "移除", remove, 28, 11));
             Line(g, name, b);

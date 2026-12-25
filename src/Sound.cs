@@ -121,11 +121,11 @@ namespace EdgeDock
                 s.Outputs = s.Outputs.OrderBy(x => x.Kind + x.Name).ToList(); // the order stays when another one is chosen
                 if (now == null) return;
                 SystemState.Loud(out s.Volume, out s.Muted);
-                Each(now, (key, exe, system, title, v) =>
+                Each(now, (key, exe, system, title, pid, v) =>
                 {
                     if (s.Voices.Any(o => o.Key == key)) return;
                     float f; bool m; v.GetMasterVolume(out f); v.GetMute(out m);
-                    s.Voices.Add(new Voice { Key = key, Exe = exe, System = system, Name = system ? "系统声音" : NameOf(exe, title), Volume = (int)Math.Round(f * 100), Muted = m });
+                    s.Voices.Add(new Voice { Key = key, Exe = exe, System = system, Name = system ? "系统声音" : NameOf(exe, title, pid), Volume = (int)Math.Round(f * 100), Muted = m });
                 });
                 s.Voices = s.Voices.OrderBy(x => !x.System).ThenBy(x => x.Name).ToList();
             });
@@ -133,7 +133,7 @@ namespace EdgeDock
         }
 
         // One program may have several sounds; they are changed together.
-        static void Each(IDevice d, Action<string, string, bool, string, ILoud> use)
+        static void Each(IDevice d, Action<string, string, bool, string, uint, ILoud> use)
         {
             var m = Part<IManager>(d); if (m == null) return;
             ISessions l; m.GetSessionEnumerator(out l); int n; l.GetCount(out n);
@@ -146,7 +146,7 @@ namespace EdgeDock
                     uint pid; c.GetProcessId(out pid); bool system = c.IsSystemSounds() == 0;
                     string exe = system ? null : PathOf(pid); if (!system && exe == null) continue;
                     string title; c.GetDisplayName(out title);
-                    use(system ? "system" : exe.ToLowerInvariant(), exe, system, title, (ILoud)o);
+                    use(system ? "system" : exe.ToLowerInvariant(), exe, system, title, pid, (ILoud)o);
                 }
                 finally { Marshal.ReleaseComObject(o); }
             }
@@ -158,16 +158,10 @@ namespace EdgeDock
             IntPtr h = OpenProcess(0x1000, false, pid); if (h == IntPtr.Zero) return null;
             try { var s = new StringBuilder(1000); int n = 1000; return QueryFullProcessImageName(h, 0, s, ref n) ? s.ToString() : null; } finally { CloseHandle(h); }
         }
-        static readonly Dictionary<string, string> names = new Dictionary<string, string>();
-        static string NameOf(string exe, string title)
+        static string NameOf(string exe, string title, uint pid)
         {
             if (!string.IsNullOrEmpty(title) && title[0] != '@') return title;
-            lock (names)
-            {
-                string n; if (names.TryGetValue(exe, out n)) return n;
-                try { n = FileVersionInfo.GetVersionInfo(exe).FileDescription; } catch (FileNotFoundException) { }
-                return names[exe] = string.IsNullOrWhiteSpace(n) ? Path.GetFileNameWithoutExtension(exe) : n.Trim();
-            }
+            return Named.Of(exe, pid);
         }
 
         // With mute null the volume is set, otherwise only the muting.
@@ -176,7 +170,7 @@ namespace EdgeDock
             With(e =>
             {
                 IDevice d; if (e.GetDefaultAudioEndpoint(0, 1, out d) != 0) return;
-                Each(d, (k, exe, system, title, v) =>
+                Each(d, (k, exe, system, title, pid, v) =>
                 {
                     if (k != key) return;
                     var g = Guid.Empty;

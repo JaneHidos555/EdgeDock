@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -100,18 +100,21 @@ namespace EdgeDock
             peekTimer.Start();
         }
 
+        void MakePeek()
+        {
+            if (peek != null || (Store.C.NoPeek && Store.C.NoAppPeek)) return;
+            peek = new PeekWindow();
+            peek.MouseEnter += (s, e) => { if (peekTimer != null) peekTimer.Stop(); };
+            peek.MouseLeave += (s, e) => LaterEndPeek();
+        }
+
         void ShowPeek()
         {
             var b = peekRow;
             if (b == null || !shown || hold > 0 || moving || !b.IsVisible || (peekApp == null && !Native.IsWindow(peekFor.Peek))) return;
             var side = flyShown ? flyout : panel;
             int left = (int)side.PointToScreen(new Point(side.ActualWidth + 10, 0)).X, middle = (int)b.PointToScreen(new Point(0, b.ActualHeight / 2)).Y;
-            if (peek == null)
-            {
-                peek = new PeekWindow();
-                peek.MouseEnter += (s, e) => { if (peekTimer != null) peekTimer.Stop(); };
-                peek.MouseLeave += (s, e) => LaterEndPeek();
-            }
+            MakePeek();
             if (peekApp != null) { ShowAppPeek(left, middle, WindowsOf(peekApp)); return; }
             peek.Show(peekFor, left, middle, area, scale);
         }
@@ -163,6 +166,7 @@ namespace EdgeDock
 
         void TogglePanel()
         {
+            if (shown && alone) { Unfold(); entered = false; return; }
             if (shown) { if (hold == 0) HidePanel(); return; }
             Native.POINT c; Native.GetCursorPos(out c);
             ShowPanel(WF.Screen.FromPoint(new System.Drawing.Point(c.X, c.Y)));

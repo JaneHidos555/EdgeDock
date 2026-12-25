@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -35,14 +35,18 @@ namespace EdgeDock
             DockPanel.SetDock(more, Dock.Right); DockPanel.SetDock(clockTime, Dock.Left);
             if (center) d.Children.Add(more);
             d.Children.Add(clockTime); d.Children.Add(two);
-            var b = center ? Ui.Hoverable(d, 12) : new Border { Child = d };
+            var all = new StackPanel(); all.Children.Add(d); BuildZones(all);
+            var b = center ? Ui.Hoverable(all, 12) : new Border { Child = all, Background = Brushes.Transparent };
             b.Padding = new Thickness(6, 0, 8, 3); b.Margin = new Thickness(0, 0, 0, 8);
             if (center) { Ui.Tip(b, "打开控制中心", PlacementMode.Right); Ui.Click(b, ToggleCenter); }
+            b.ContextMenu = Menu(); b.ContextMenu.Items.Add(Ui.Item("添加其他地区的时间…", AddZone));
+            if (Store.C.Zones.Count > 0) b.ContextMenu.Items.Add(new Separator());
+            foreach (var x in Store.C.Zones) { var z = x; b.ContextMenu.Items.Add(Ui.Item("删除「" + z.Name + "」", () => RemoveZone(z))); }
             if (Store.C.Hidden.Contains("clock")) b.Visibility = Visibility.Collapsed;
             Tick();
             return b;
         }
-        void ToggleCenter() { if (centerOpen) CloseFlyout(); else { month = DateTime.Today; centerPage = ""; ShowCenter(); ReadSystem(); ReadAhead(); } }
+        void ToggleCenter() { if (centerOpen && !centerPage.StartsWith("space")) CloseFlyout(); else { month = DateTime.Today; centerPage = ""; ShowCenter(); ReadSystem(); ReadAhead(); } }
 
         // Once a second while the panel is open.
         void Tick()
@@ -51,7 +55,7 @@ namespace EdgeDock
             if (clockTime.Text != t)
             {
                 clockTime.Text = t;
-                clockDate.Text = n.ToString("M月d日");
+                clockDate.Text = n.ToString("M月d日"); TickZones();
             }
             var p = System.Windows.Forms.SystemInformation.PowerStatus;
             string w = (p.BatteryChargeStatus & System.Windows.Forms.BatteryChargeStatus.NoSystemBattery) != 0 ? "" : " · " + Math.Round(p.BatteryLifePercent * 100) + "%";
@@ -141,6 +145,8 @@ namespace EdgeDock
             bool opening = !flyShown;
             centerOpen = true; settingsOpen = stashOpen = launchOpen = false; flyItem = null;
             if (centerPage == "sound") { SoundPage(opening); return; }
+            if (centerPage == "spaces") { SpacesPage(opening); return; }
+            if (centerPage == "space") { SpacePage(opening); return; }
 #if !WIN7
             if (centerPage == "blue") { BluePage(opening); return; }
 #endif

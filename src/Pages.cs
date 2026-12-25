@@ -42,7 +42,7 @@ namespace EdgeDock
 
         async void ReadPage()
         {
-            if (pageBusy || radioBusy) return;
+            if (pageBusy || radioBusy || centerPage.StartsWith("space")) return;
             pageBusy = true; int turn = radioTurn; string page = centerPage;
             try
             {

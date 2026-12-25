@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -19,7 +19,7 @@ namespace EdgeDock
     public class TrayIcon
     {
         public string Key, Tip = "", App = ""; public IntPtr Window; public uint Id; public int Callback, Version, State; public Guid Guid;
-        public BitmapSource Image;
+        public BitmapSource Image; public bool Blank; public DateTime Went, Blinks; // when it last disappeared, and when it was last seen to blink
     }
 
     // Programs announce their notification icons by sending a message to the window of class Shell_TrayWnd.
@@ -256,12 +256,29 @@ namespace EdgeDock
             if (hwnd != IntPtr.Zero) { t.Window = hwnd; t.Id = id; }
             if (guid != Guid.Empty) t.Guid = guid;
             if ((flags & 1) != 0) t.Callback = I(p, 24);
-            if ((flags & 2) != 0) t.Image = Picture(new IntPtr(I(p, 28))) ?? t.Image;
+            if ((flags & 2) != 0) { var icon = new IntPtr(I(p, 28)); var now = Picture(icon); t.Image = now ?? t.Image; Watch(t, icon == IntPtr.Zero || now != null && Empty(now)); }
             if ((flags & 4) != 0) t.Tip = S(p, 32, 128);
-            if ((flags & 8) != 0) { int mask = I(p, 292); t.State = (t.State & ~mask) | (I(p, 288) & mask); }
+            if ((flags & 8) != 0) { int mask = I(p, 292); t.State = (t.State & ~mask) | (I(p, 288) & mask); if ((mask & 1) != 0) Watch(t, (t.State & 1) != 0); }
             if (isNew) lock (gate) icons.Add(t);
             Notify();
             return what == 0;
+        }
+
+        // Programs with something new take their icon away and put it back, again and again. Others only change what it shows.
+        static void Watch(TrayIcon t, bool blank)
+        {
+            if (blank == t.Blank) return;
+            t.Blank = blank; if (!blank) return;
+            var now = DateTime.UtcNow; bool again = (now - t.Went).TotalSeconds < 2.5; t.Went = now;
+            if (!again) return;
+            t.Blinks = now; Alerts.Blink(t);
+        }
+        static bool Empty(BitmapSource s)
+        {
+            if (s.Format.BitsPerPixel != 32) return false;
+            int w = s.PixelWidth, h = s.PixelHeight; var a = new byte[w * h * 4]; s.CopyPixels(a, w * 4, 0);
+            for (int i = 3; i < a.Length; i += 4) if (a[i] > 12) return false;
+            return true;
         }
 
         static BitmapSource Picture(IntPtr icon)

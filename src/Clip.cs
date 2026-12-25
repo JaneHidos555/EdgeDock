@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -31,6 +31,10 @@ namespace EdgeDock
 
         public static bool HasText { get { return IsClipboardFormatAvailable(Text); } }
         public static bool HasFiles { get { return IsClipboardFormatAvailable(Files); } }
+        // Which file a copied picture came from: programs get the picture, a folder of ours gets the file under its own name.
+        static uint Origin { get { return RegisterClipboardFormat("Portside.File"); } }
+        public static bool HasPicture { get { return !HasText && (IsClipboardFormatAvailable(Dib) || IsClipboardFormatAvailable(RegisterClipboardFormat("PNG"))); } }
+        public static bool HasOrigin { get { return IsClipboardFormatAvailable(Origin); } }
 
         static bool Open(IntPtr owner)
         {
@@ -43,7 +47,7 @@ namespace EdgeDock
         static uint Wish { get { return RegisterClipboardFormat("Preferred DropEffect"); } }
         public static Task<bool> SetFiles(IntPtr owner, string[] files, bool cut = false) { return Task.Run(() => Guard(() => Put(owner, new Dictionary<uint, byte[]> { { Files, FileData(files) }, { Wish, BitConverter.GetBytes(cut ? 2 : 5) } }))); }
 
-        public class Taken { public string[] Files = new string[0]; public bool Cut; public uint Number; }
+        public class Taken { public string[] Files = new string[0]; public bool Cut; public uint Number; public string Origin; }
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern uint DragQueryFile(IntPtr drop, uint i, StringBuilder s, uint n);
         [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
 
@@ -55,7 +59,8 @@ namespace EdgeDock
                 if (!Open(owner)) return null;
                 try
                 {
-                    var t = new Taken { Number = GetClipboardSequenceNumber() }; IntPtr h = GetClipboardData(Files);
+                    var t = new Taken { Number = GetClipboardSequenceNumber() }; IntPtr h = GetClipboardData(Files), k = GetClipboardData(Origin), kp = k == IntPtr.Zero ? k : GlobalLock(k);
+                    if (kp != IntPtr.Zero) { t.Origin = Marshal.PtrToStringUni(kp); GlobalUnlock(k); }
                     if (h == IntPtr.Zero) return t;
                     t.Files = new string[DragQueryFile(h, 0xFFFFFFFF, null, 0)];
                     for (uint i = 0; i < t.Files.Length; i++) { uint n = DragQueryFile(h, i, null, 0) + 1; var s = new StringBuilder((int)n); DragQueryFile(h, i, s, n); t.Files[i] = s.ToString(); }
@@ -85,7 +90,7 @@ namespace EdgeDock
                     if (s != null)
                     {
                         if (Path.GetExtension(file).ToLowerInvariant() == ".png") d[RegisterClipboardFormat("PNG")] = raw;
-                        d[Dib] = DibData(s);
+                        d[Dib] = DibData(s); d[Origin] = Encoding.Unicode.GetBytes(file + "\0");
                     }
                 }
                 if (d.Count == 0) d[Files] = FileData(file);

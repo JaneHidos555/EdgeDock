@@ -47,13 +47,14 @@ namespace EdgeDock
             else if (Here != null) DropIntoFolder(e, Here);
             else if (FolderOpen) DropInto(flyItem, e);
         }
-        void DropIntoFolder(DragEventArgs e, string folder)
+        void DropIntoFolder(DragEventArgs e, string folder, bool say = false)
         {
             var what = IntoEffect(e, folder); var files = e.Data.GetData(DataFormats.FileDrop) as string[];
             // Reporting "moved" would let the source delete its files, even those the user chose to skip.
             e.Effects = what == DragDropEffects.Copy ? DragDropEffects.Copy : DragDropEffects.None;
             if (files == null || what == DragDropEffects.None) { FolderNote(null, 0); return; }
-            Bring(files, folder, what == DragDropEffects.Move, null);
+            string done = (what == DragDropEffects.Move ? "已移动到「" : "已复制到「") + Util.FileTitle(folder) + "」";
+            Bring(files, folder, what == DragDropEffects.Move, ok => { if (say) Toast(ok ? done : "没有全部完成"); }); // the stash may be what is open
         }
 
         // A folder in the list: files can be let go on it, and resting there opens it.
@@ -108,7 +109,13 @@ namespace EdgeDock
             var c = await ClipData.GetFiles(hwnd);
             if (c == null) { FolderNote("剪贴板被占用，再试一次", 1800); return; }
             var files = c.Files.Where(Exists).ToArray();
-            if (files.Length == 0) { FolderNote("剪贴板里没有文件", 1800); return; }
+            if (files.Length == 0)
+            {
+                bool own = c.Origin != null && Exists(c.Origin);
+                if (to == null) { FolderNote(own || ClipData.HasPicture ? "分组里放不了截图，先贴到一个文件夹里" : "剪贴板里没有文件", 2400); return; }
+                if (!own) { PastePicture(to); return; }
+                files = new[] { c.Origin };
+            }
             if (to == null)
             {
                 if (it == null || !it.IsGroup) return;
@@ -137,7 +144,7 @@ namespace EdgeDock
             }
             m.Items.Add(Ui.Item("全选", PickAll));
             if (Here != null) { string dir = Here; m.Items.Add(Ui.Item("在资源管理器中打开", () => OpenPath(dir))); if (flyDir != null) m.Items.Add(Ui.Item("把这个文件夹放到文件架", () => { AddFiles(new[] { dir }, int.MaxValue); SaveShelf(); })); }
-            paste.IsEnabled = ClipData.HasFiles;
+            paste.IsEnabled = ClipData.HasFiles || Here != null && (ClipData.HasOrigin || ClipData.HasPicture);
         }
         void PickAll() { foreach (var b in Tiles) picked.Add((string)b.Tag); ShowPicks(); }
 
@@ -168,6 +175,7 @@ namespace EdgeDock
             else if (mod == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.N) NewThing(true);
             else if (mod == ModifierKeys.None && e.Key == Key.F2 && Here != null && picked.Count == 1) RenameFile(picked.First());
             else if (mod == ModifierKeys.None && e.Key == Key.Delete && Here != null && picked.Count > 0) DeleteFiles(Picked);
+            else if (mod == ModifierKeys.None && e.Key == Key.Enter && picked.Count == 1) { string one = picked.First(); ClearPicks(); OpenHere(one); }
             else if (mod == ModifierKeys.None && e.Key == Key.F5) RefreshFolder();
             else if (mod == ModifierKeys.None && e.Key == Key.Back) Up();
             else e.Handled = false;

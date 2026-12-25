@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -55,6 +55,7 @@ namespace EdgeDock
             readonly int hook = RegisterWindowMessage("SHELLHOOK"), again = RegisterWindowMessage("TaskbarCreated"); WF.Timer late;
             protected override void WndProc(ref WF.Message m)
             {
+                if (m.Msg == hook && (m.WParam.ToInt64() & 0xFFFF) == 0x8006 && m.LParam != IntPtr.Zero) Alerts.Flash(m.LParam); // the button of a window blinks
                 if (m.Msg == hook && (m.WParam.ToInt64() & 0x7FFF) == GetMinRect && m.LParam != IntPtr.Zero)
                     try
                     {

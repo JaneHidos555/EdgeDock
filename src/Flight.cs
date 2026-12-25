@@ -19,12 +19,20 @@ namespace EdgeDock
         public double At(double t)
         {
             if (t <= 0) return 0;
+            // Without bouncing it would creep up to its place for as long again as the way there took, and nothing under it could
+            // be used meanwhile. The last tenth brakes evenly instead and then stands.
+            if (z > 0.99 && v0 == 0 && w * t > Brake) { double x = Math.Max(0, 1 - (w * t - Brake) / (2 * Left / Pull)); return 1 - Left * x * x; }
             double d = w * Math.Sqrt(1 - z * z);
             return 1 + Math.Exp(-z * w * t) * (-Math.Cos(d * t) + (v0 - z * w) / d * Math.Sin(d * t));
         }
+        const double Brake = 3.9; static readonly double Left = (1 + Brake) * Math.Exp(-Brake), Pull = Brake * Math.Exp(-Brake);
         public double Speed(double t) { return (At(t + 0.0005) - At(Math.Max(0, t - 0.0005))) / (t > 0.0005 ? 0.001 : t + 0.0005); }
         // When it is nearer than that for good.
-        public double Rests(double near) { return Math.Log(Math.Max(2, (2 + Math.Abs(v0) / w) / near)) / (z * w); }
+        public double Rests(double near)
+        {
+            double t = Math.Log(Math.Max(2, (2 + Math.Abs(v0) / w) / near)) / (z * w);
+            return z > 0.99 && v0 == 0 ? Math.Min(t, (Brake + 2 * Left / Pull) / w) : t;
+        }
     }
 
     // Moves finished pictures over the screen. Drawing a whole page anew for every frame takes longer than one frame on a

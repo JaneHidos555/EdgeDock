@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
@@ -117,6 +117,7 @@ namespace EdgeDock
             Range(g, "面板宽度", (int)PanelW, MinWide, MaxWide, 340, v => v + "px", v => { c.PanelWidth = v; apply(); });
             int high = Math.Max(MaxHigh, MinHigh + 1);
             Range(g, "面板高度", Math.Max(MinHigh, Math.Min(c.PanelHeight, high)), MinHigh, high, Math.Min(780, high), v => v >= high ? "撑满" : v + "px", v => { c.PanelHeight = v >= high ? 9999 : v; apply(); });
+            Range(g, "暂存宽度", Math.Max(MinStash, Math.Min(MaxStash, c.StashWidth)), MinStash, MaxStash, StashDefault, v => v + "px", v => { c.StashWidth = v; apply(); });
             Range(g, "圆角", c.Radius, 0, 42, 22, v => v + "px", v => { c.Radius = v; apply(); });
 
             Heading(p, "列表");

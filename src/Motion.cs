@@ -309,7 +309,8 @@ namespace EdgeDock
             {
                 if (!shown || ride != null || !moving) return;
                 moving = coming = false; settled = true;
-                Apply(snap); RefreshMedia(); if (launchOpen) FillApps();
+                // What is under the mouse answers first; the list is brought up to date after that.
+                Dispatcher.BeginInvoke(new Action(() => { if (!shown || moving) return; Apply(snap); RefreshMedia(); if (launchOpen) FillApps(); }), DispatcherPriority.Background);
             });
         }
 
@@ -343,7 +344,7 @@ namespace EdgeDock
                 RebuildRail(); Tick(); Show(); warmed = true; ShowSettings();
                 int x, y, w, h; var pic = Whole(out x, out y, out w, out h);
                 if (pic != null) new Flight(pic, -30000, y, w, h, hwnd, true, Outside, Outside, Off1, Dim, null) { Sole = true };
-                CloseFlyout(); if (Store.C.OpenStash) { ShowStash(); Whole(out x, out y, out w, out h); CloseFlyout(); }
+                MakePeek(); CloseFlyout(); if (Store.C.OpenStash) { ShowStash(); Whole(out x, out y, out w, out h); CloseFlyout(); }
             }
             finally { Gone(); Hide(); ((UIElement)Content).ClearValue(OpacityProperty); }
             Cloak(true); hiddenAt = DateTime.UtcNow; Rest();

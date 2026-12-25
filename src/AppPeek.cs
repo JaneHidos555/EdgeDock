@@ -43,8 +43,9 @@ namespace EdgeDock
                     var x = Ui.Button("\uE711", "关闭这个窗口", () => close(r), 22, 10); x.ToolTip = null;
                     DockPanel.SetDock(x, Dock.Right); head.Children.Add(x);
                 }
-                var own = IconOf(r.Peek);
-                if (own != null) { var i0 = Ui.Img(16); i0.Source = own; i0.Margin = new Thickness(0, 0, 6, 0); head.Children.Add(i0); }
+                var i0 = Ui.Img(16); i0.Margin = new Thickness(0, 0, 6, 0); head.Children.Add(i0); IntPtr hw = r.Peek;
+                // Asking a window for its icon waits for that window. Not here: the panel would stand still as long.
+                System.Threading.Tasks.Task.Run(() => { var own = IconOf(hw); i0.Dispatcher.BeginInvoke(new Action(() => { if (own != null) i0.Source = own; else i0.Visibility = Visibility.Collapsed; })); });
                 var t = Ui.Text(r.Title, 12, Theme.Text, true); t.FontFamily = Theme.Font; head.Children.Add(t);
                 var body = new Grid { Height = PicH };
                 var card = new DockPanel(); DockPanel.SetDock(head, Dock.Top); card.Children.Add(head); card.Children.Add(body);

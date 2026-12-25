@@ -9,7 +9,8 @@ using Microsoft.Win32;
 
 namespace EdgeDock
 {
-    public class SiteItem { public string Name; public string Url; }
+    public class SiteItem { public string Name; public string Url; public string Browser; } // Browser: a program, or null for the common one
+    public class ZoneItem { public string Id, Name; } // a time zone of Windows and what it is called here
 
     public class AppItem
     {
@@ -37,7 +38,13 @@ namespace EdgeDock
         public List<string> SignOrder = new List<string>(); // signs of the stash as the user put them, the first row first
         public List<string> FolderTabs = new List<string>(); public int FolderTab; // open folders, and the one in front
         public int FolderSort; // 0 time, 1 name, 2 size, 3 kind
-        public bool FolderListView, FullEdge, OpenStash, HideTaskbar, NoPeek, NoLog, NoUpdate, NoMotion, ShelfNames;
+        public bool FolderListView, FullEdge, OpenStash, HideTaskbar, NoPeek, NoAppPeek, NoAlerts, NoLog, NoUpdate, NoMotion, ShelfNames;
+        public string SiteBrowser;                           // the program web sites open in, null: that of Windows
+        public List<ZoneItem> Zones = new List<ZoneItem>();  // other places whose time is shown
+        public Dictionary<string, ShelfItem> Faces = new Dictionary<string, ShelfItem>(); // own looks of programs, by their key
+        public List<string> Muted = new List<string>();      // programs that do not call for attention
+        public Dictionary<string, string> Alerted = new Dictionary<string, string>(); // those that have called so far, with their names
+        public int StashWidth = 372;
         public bool QuickClose;                              // goes away with the click, not only when the mouse leaves
         public Dictionary<string, int> AppKinds = new Dictionary<string, int>(); // programs the user has put elsewhere in the launcher
         public string StashDir; public int StashDays;        // where the stash keeps its files (null: in the data folder) and for how long (0: for ever)
@@ -49,6 +56,7 @@ namespace EdgeDock
         public int ShowDelay = 0, HideDelay = 350, Rows = 3, Motion = 0, Pace = 1;
         public Dictionary<string, long> Dismissed = new Dictionary<string, long>(); // notes taken off the list, with the date they had
         public List<Preset> Presets = new List<Preset>();
+        public List<Space> Spaces = new List<Space>();       // sets of windows to go back to
         public List<OwnGroup> Groups = new List<OwnGroup>();
         public Dictionary<string, List<string>> Orders = new Dictionary<string, List<string>>(); // hand-arranged rows per section
         public List<string> SectionOrder = new List<string>();
@@ -70,6 +78,7 @@ namespace EdgeDock
 #else
             if (C == null) { C = Defaults(); Save(); }
 #endif
+            if (C.NoPeek && !File.ReadAllText(FilePath).Contains("\"NoAppPeek\"")) C.NoAppPeek = true; // one switch for both until 1.7.6
             C.ShowDelay = C.ShowDelay == 90 ? 0 : C.ShowDelay == 250 ? 150 : C.ShowDelay == 500 ? 400 : C.ShowDelay; // the three speeds of earlier versions
         }
         public static void Save() { Write(FilePath, C); }

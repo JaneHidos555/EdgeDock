@@ -26,7 +26,7 @@ namespace EdgeDock
         // Called while the windows are looked through; name is what the title must contain, or the tab has changed meanwhile.
         public static void Take(IntPtr h, string key, string name)
         {
-            if (Store.C.NoPeek) { lock (all) all.Clear(); return; }
+            if (Store.C.NoPeek && Store.C.NoAppPeek) { lock (all) all.Clear(); return; }
             lock (all) { Shot s; if (all.TryGetValue(key, out s) && (DateTime.UtcNow - s.At).TotalSeconds < 30) return; }
             if (Native.IsIconic(h) || Native.IsHungAppWindow(h) || !Named(h, name)) return;
             Native.RECT win, seen; Native.GetWindowRect(h, out win);

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -17,7 +17,7 @@ namespace EdgeDock
 
         public class ViewSec
         {
-            public string Id, Title, Icon; public OwnGroup Own; public List<Row> Rows = new List<Row>();
+            public string App; public string Id, Title, Icon; public OwnGroup Own; public List<Row> Rows = new List<Row>();
         }
         class RowDrag { public ViewSec From; public Row Row; }
         class SecDrag { public ViewSec Sec; }
@@ -38,7 +38,7 @@ namespace EdgeDock
             var found = new Dictionary<string, Row>();
             foreach (var sec in s.Sections)
             {
-                var v = new ViewSec { Id = sec.Title, Title = sec.Title, Icon = sec.Icon };
+                var v = new ViewSec { Id = sec.Title, Title = sec.Title, Icon = sec.Icon, App = sec.App };
                 foreach (var r in sec.Rows)
                     if (IsDismissed(r.Key)) continue;
                     else if (owned.Contains(r.Key))
@@ -167,10 +167,18 @@ namespace EdgeDock
             var plus = Ui.Glyph("\uE710", 11, Theme.Sub); plus.Margin = new Thickness(0, 0, 7, 0);
             add.Children.Add(plus); add.Children.Add(Ui.Text("新建分组", 12, Theme.Sub));
             var button = Ui.Hoverable(add, 8); button.Padding = new Thickness(0, 6, 0, 7); button.Margin = new Thickness(0, 4, 0, 0);
-            Ui.Click(button, NewGroup);
+            Ui.Click(button, NewGroup); var foot = new StackPanel(); foot.Children.Add(SpaceFoot());
+            if (Store.C.Hidden.Contains("spaces")) foot.Children.Add(button);
+            else
+            {
+                var set = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+                var mark = Ui.Glyph("\uE737", 12, Theme.Sub); mark.Margin = new Thickness(0, 0, 7, 0); set.Children.Add(mark); set.Children.Add(Ui.Text("工作区", 12, Theme.Sub));
+                var door = Ui.Hoverable(set, 8); door.Padding = button.Padding; door.Margin = button.Margin; Ui.Tip(door, "保存一组窗口，一键恢复", PlacementMode.Top); Ui.Click(door, ToggleSpaces);
+                var two = new UniformGrid { Columns = 2 }; two.Children.Add(button); two.Children.Add(door); foot.Children.Add(two);
+            }
 
             var dock = new DockPanel();
-            DockPanel.SetDock(button, Dock.Bottom); dock.Children.Add(button); dock.Children.Add(sectionScroll);
+            DockPanel.SetDock(foot, Dock.Bottom); dock.Children.Add(foot); dock.Children.Add(sectionScroll);
             var area = new Border { Background = Brushes.Transparent, AllowDrop = true, Child = dock };
             area.DragOver += (s, e) => { DragOverSections(e); e.Handled = true; };
             area.DragLeave += (s, e) => EndDragOver();
@@ -182,7 +190,7 @@ namespace EdgeDock
         {
             bool folded = Store.C.Collapsed.Contains(sec.Id);
             var head = new StackPanel { Orientation = Orientation.Horizontal };
-            if (sec.Icon != null) { var i = Ui.Img(15); i.Margin = new Thickness(0, 0, 6, 0); Icons.Shell(i, sec.Icon); head.Children.Add(i); }
+            if (sec.Icon != null) { var i = AppFace(sec.App, sec.Icon, 15); i.Margin = new Thickness(0, 0, 6, 0); head.Children.Add(i); }
             head.Children.Add(Ui.Text(sec.Title, 12, sec.Own != null ? Theme.Accent : Theme.Sub, true));
             var chip = new Border { Child = head, Padding = new Thickness(5, 3, 9, 4), HorizontalAlignment = HorizontalAlignment.Left };
             var fold = Ui.Hoverable(Ui.Glyph(folded ? "\uE76C" : "\uE70D", 10, Theme.Sub), 7);
@@ -236,7 +244,7 @@ namespace EdgeDock
         {
             var r = sec.Rows[index]; var d = new DockPanel();
             FrameworkElement ic;
-            if (r.Icon != null) { var i = Ui.Img(16); Icons.Shell(i, r.Icon); ic = i; } else ic = Ui.Glyph(r.Glyph, 13, Theme.Sub);
+            if (r.Icon != null) ic = AppFace(r.App, r.Icon, 16); else ic = Ui.Glyph(r.Glyph, 13, Theme.Sub);
             ic.Width = 16; ic.Margin = new Thickness(0, 0, 9, 0); d.Children.Add(ic);
             Border x = null; TextBlock t = null; string tip; Action close = Closer(sec, r, out tip);
             if (close != null)

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -81,7 +81,7 @@ namespace EdgeDock
             panel.Width = PanelW;
             flyout.Margin = new Thickness(Gap + PanelW + Gap, 0, 0, 0);
             panelShadow.Width = PanelW + 48;
-            flyShadow.Margin = new Thickness(flyout.Margin.Left - 24, -24, 0, -24);
+            flyShadow.Margin = new Thickness(flyout.Margin.Left - 24, -24, 0, -24); pageGrip.Margin = new Thickness(PageAt + FlyW - 6, 0, 0, 0);
             FitTiles();
         }
 
