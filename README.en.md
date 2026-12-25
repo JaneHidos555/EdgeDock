@@ -28,7 +28,7 @@ Open the [latest release](https://github.com/JaneHidos555/EdgeDock/releases/late
 
 - **Workspaces** — Save apps, websites, folders and window positions together. Choose whether to reopen closed windows for each workspace.
 - **World clocks** — Right-click a city clock to rename or remove it.
-- **Alerts** — Click the card at the left edge of the screen to open the app requesting attention.
+- **Alerts** — Click the card at the left edge of the screen to open the app requesting attention. Once Portside detects a flashing tray icon for an app, it ignores taskbar flashes for that app to reduce false alerts.
 - **Custom shortcuts** — Distinguish icons with colors, symbols or text and choose a browser for each website.
 - **Edge panel** — Slide it out to open pinned apps, files and websites.
 - **Launcher** — Press **Alt + Q** to search, then **Enter** to launch.
