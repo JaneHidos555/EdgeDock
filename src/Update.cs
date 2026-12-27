@@ -30,7 +30,10 @@ namespace EdgeDock
 #if TESTFEED
         const string Feed = "http://127.0.0.1:8377/latest", Files = "http://127.0.0.1:8377/";
 #else
-        const string Feed = "https://api.github.com/repos/JaneHidos555/EdgeDock/releases/latest", Files = Home + "/releases/download/";
+        const string Feed = "https://api.github.com/repos/JaneHidos555/Portside/releases/latest";
+        const string OriginalFeed = "https://api.github.com/repositories/1508829625/releases/latest";
+        const string Files = Home + "/releases/download/";
+        const string PortsideFiles = "https://github.com/JaneHidos555/Portside/releases/download/";
 #endif
 #if WIN7
         const string Kind = "windows7";
@@ -93,9 +96,36 @@ namespace EdgeDock
         }
 
         // The newest release if it is newer than this program, otherwise null.
+        static byte[] Latest()
+        {
+#if TESTFEED
+            return Get(Feed, 5000000);
+#else
+            try { return Get(Feed, 5000000); }
+            catch (WebException ex)
+            {
+                var response = ex.Response as HttpWebResponse;
+                if (response == null || response.StatusCode != HttpStatusCode.NotFound) throw;
+                response.Close();
+                return Get(OriginalFeed, 5000000);
+            }
+#endif
+        }
+
+        static bool ProjectAsset(string url)
+        {
+            if (String.IsNullOrEmpty(url)) return false;
+            if (url.StartsWith(Files, StringComparison.OrdinalIgnoreCase)) return true;
+#if TESTFEED
+            return false;
+#else
+            return url.StartsWith(PortsideFiles, StringComparison.OrdinalIgnoreCase);
+#endif
+        }
+
         static Offer Look()
         {
-            var d = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Dictionary<string, object>>(Encoding.UTF8.GetString(Get(Feed, 5000000)));
+            var d = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Dictionary<string, object>>(Encoding.UTF8.GetString(Latest()));
             Version v;
             if (!Version.TryParse(((string)d["tag_name"]).TrimStart('v', 'V'), out v)) throw new Plain("看不懂最新版本的版本号。");
             v = Short(v);
@@ -107,7 +137,7 @@ namespace EdgeDock
                 object sha; a.TryGetValue("digest", out sha);
                 string url = (string)a["browser_download_url"];
                 // Only a file of this project, and only one that can be checked.
-                if (!url.StartsWith(Files, StringComparison.OrdinalIgnoreCase) || !(sha is string) || !((string)sha).StartsWith("sha256:")) break;
+                if (!ProjectAsset(url) || !(sha is string) || !((string)sha).StartsWith("sha256:")) break;
                 return new Offer { Version = v, Url = url, Sha = ((string)sha).Substring(7), Size = Convert.ToInt64(a["size"]) };
             }
             throw new Plain("发现新版本 v" + v + "，但没有适合这台电脑的安装包，请到下载页看看。");

@@ -18,6 +18,8 @@ namespace EdgeDock
         // Newest first. Each line is a title and what it means for the user.
         static readonly string[][] Changes =
         {
+            new[] { "v1.9.8",
+                "兼容新旧更新地址|为项目迁移到 Portside 做准备。程序文件名、设置和暂存位置保持不变。" },
             new[] { "v1.9.7",
                 "工作区连着跳不再卡住|以前上一个没恢复完，再点别的没反应。现在后点的优先，马上转过去。",
                 "托盘图标不再漏掉|有些软件（比如用管理员身份运行的）不会重新报图标，以前就一直缺着。现在系统托盘里有的都会补上，点一下打开。",
