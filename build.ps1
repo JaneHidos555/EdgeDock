@@ -1,6 +1,6 @@
-# Builds EdgeDock.exe with the C# compiler that ships with Windows. Nothing to install.
+# Builds Portside.exe with the C# compiler that ships with Windows. Nothing to install.
 # -Win7 makes the version for Windows 7: without the parts that system does not have.
-param([string]$Out = "$PSScriptRoot\EdgeDock.exe", [switch]$Win7)
+param([string]$Out = "$PSScriptRoot\Portside.exe", [switch]$Win7)
 $ErrorActionPreference = 'Stop'
 $fw = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
 $md = "$env:WINDIR\System32\WinMetadata"
@@ -44,6 +44,18 @@ if ($Win7) {
     $more = '/define:WIN7', "/resource:$PSScriptRoot\src\win7\icons.ttf,icons.ttf", "/resource:$PSScriptRoot\src\win7\pinyin.txt,pinyin.txt"
 } else { $refs += 'Windows.Foundation', 'Windows.Media', 'Windows.Storage', 'Windows.Devices', 'Windows.Networking' | ForEach-Object { "/r:$md\$_.winmd" } }
 
-& "$fw\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 "/win32icon:$ico" "/win32manifest:$PSScriptRoot\src\$manifest" "/out:$Out" $codes $more $refs "$PSScriptRoot\src\*.cs"
-if ($LASTEXITCODE) { throw "Build failed" }
+# The name inside comes from the name the compiler writes to. It has to stay EdgeDock: versions before 2.4 check it when they update.
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ('portside-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory $tmp | Out-Null
+$made = Join-Path $tmp 'EdgeDock.exe'
+& "$fw\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 "/win32icon:$ico" "/win32manifest:$PSScriptRoot\src\$manifest" "/out:$made" $codes $more $refs "$PSScriptRoot\src\*.cs"
+if ($LASTEXITCODE) { Remove-Item $tmp -Recurse -Force; throw "Build failed" }
+# What Windows shows in the properties of the file is the new name. Both names are equally long.
+$b = [IO.File]::ReadAllBytes($made); $s = [Text.Encoding]::GetEncoding(28591).GetString($b)
+function Get-Wide($t) { -join ($t.ToCharArray() | ForEach-Object { "$_" + [char]0 }) }
+foreach ($key in 'InternalName', 'OriginalFilename') {
+    $i = $s.IndexOf((Get-Wide $key), [StringComparison]::Ordinal); $j = if ($i -lt 0) { -1 } else { $s.IndexOf((Get-Wide 'EdgeDock.exe'), $i, [StringComparison]::Ordinal) }
+    if ($j -lt 0 -or $j - $i -gt 80) { throw "No $key in the program" }
+    [Text.Encoding]::Unicode.GetBytes('Portside.exe').CopyTo($b, $j)
+}
+[IO.File]::WriteAllBytes($Out, $b); Remove-Item $tmp -Recurse -Force
 "Built $Out"

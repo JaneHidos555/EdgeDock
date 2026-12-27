@@ -22,7 +22,7 @@ https://github.com/user-attachments/assets/231b711f-3982-4fce-85de-90245630b6de
 
 ## Download and run
 
-Open the [latest release](https://github.com/JaneHidos555/EdgeDock/releases/latest). Choose the Windows x64 portable ZIP for Windows 10 or 11, or the ZIP marked `windows7` for Windows 7 SP1 x64. Extract the entire archive to a writable folder and run `EdgeDock.exe`. The executable keeps its original name for compatibility with older versions. Requires .NET Framework 4.8.
+Open the [latest release](https://github.com/JaneHidos555/EdgeDock/releases/latest). Choose the Windows x64 portable ZIP for Windows 10 or 11, or the ZIP marked `windows7` for Windows 7 SP1 x64. Extract the entire archive to a writable folder and run `Portside.exe`. Leave the legacy update folder intact. Older versions use it during automatic updates. Requires .NET Framework 4.8.
 
 ## Features
 
@@ -59,5 +59,6 @@ Add `-Win7` for the Windows 7 build. The script uses the .NET Framework C# compi
 ## Feedback and license
 
 [Report an issue](https://github.com/JaneHidos555/EdgeDock/issues) with your Windows version and steps to reproduce. The source code is available under the [MIT license](LICENSE).
+
 
 
