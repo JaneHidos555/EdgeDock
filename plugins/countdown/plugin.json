@@ -1,0 +1,11 @@
+{
+  "id": "countdown",
+  "name": "倒数日",
+  "author": "JaneHidos555",
+  "version": "1.0",
+  "description": "离考试、生日、放假还有几天。日期写在一个文本文件里，一行一个。",
+  "glyph": "E787",
+  "run": "main.ps1",
+  "refresh": 600,
+  "win7": false
+}
