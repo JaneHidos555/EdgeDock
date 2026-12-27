@@ -1,0 +1,32 @@
+[
+    {
+        "id":  "countdown",
+        "name":  "倒数日",
+        "author":  "JaneHidos555",
+        "version":  "1.0",
+        "description":  "离考试、生日、放假还有几天。日期写在一个文本文件里，一行一个。",
+        "win7":  false,
+        "file":  "countdown.zip",
+        "sha256":  "4415bdf1ba2b225178d1a9b482e1ac19539f83d315541eb519b3fee7cadf3849"
+    },
+    {
+        "id":  "disk-space",
+        "name":  "磁盘空间",
+        "author":  "JaneHidos555",
+        "version":  "1.0",
+        "description":  "每个盘还剩多少，点一下打开。快满的盘会标出来。",
+        "win7":  false,
+        "file":  "disk-space.zip",
+        "sha256":  "3778381194270ee9b1893b7f86cc19b1fd6347c3c574bfdfa81561de1b9049b5"
+    },
+    {
+        "id":  "pomodoro",
+        "name":  "番茄钟",
+        "author":  "JaneHidos555",
+        "version":  "1.0",
+        "description":  "专注 25 分钟，休息 5 分钟。点一下开始，再点一下停下。",
+        "win7":  false,
+        "file":  "pomodoro.zip",
+        "sha256":  "7569a1ca64d4a87ee86a3cf4a1aecccaf4f8d8e769e46e0cdd4651bf2f753d9f"
+    }
+]
