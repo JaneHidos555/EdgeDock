@@ -12,7 +12,7 @@ namespace EdgeDock
     {
         bool settingsOpen;
         double settingsScroll, navScroll;
-        int settingsPage; const int StashAt = 10, PluginsAt = 11;
+        int settingsPage; const int StashAt = 10, TeamsAt = 11, PluginsAt = 12;
         const double NavW = 138;
         // Symbol, name, and the heading that comes before it.
         static readonly string[][] Pages =
@@ -20,7 +20,7 @@ namespace EdgeDock
             new[] { "\uE713", "通用", "基本" }, new[] { "\uE765", "快捷键" }, new[] { "\uEA8F", "消息提醒" },
             new[] { "\uE740", "位置和大小", "面板" }, new[] { "\uE7C9", "呼出和收起" }, new[] { "\uE8A9", "显示内容" }, new[] { "\uE7C4", "窗口列表" },
             new[] { "\uE790", "颜色和字体", "外观" }, new[] { "\uE768", "动画" },
-            new[] { "\uE774", "网站和应用", "内容" }, new[] { "\uE896", "暂存" },
+            new[] { "\uE774", "网站和应用", "内容" }, new[] { "\uE896", "暂存" }, new[] { "\uE71D", "应用编组" },
             new[] { "\uEA86", "插件", "更多" }, new[] { "\uE946", "关于" }
         };
 
@@ -33,7 +33,7 @@ namespace EdgeDock
             bool opening = !flyShown;
             settingsOpen = true; stashOpen = centerOpen = launchOpen = false; flyItem = null;
             var p = new StackPanel { Margin = new Thickness(14, 0, 14, 16) };
-            var fill = new Action<Panel>[] { GeneralPage, KeysPage, AlertSettings, PlacePage, ComePage, ContentPage, WindowsPage, AppearancePage, MotionPage, SitesPage, StashPage, PluginsPage, AboutPage };
+            var fill = new Action<Panel>[] { GeneralPage, KeysPage, AlertSettings, PlacePage, ComePage, ContentPage, WindowsPage, AppearancePage, MotionPage, SitesPage, StashPage, TeamsPage, PluginsPage, AboutPage };
             fill[settingsPage](p);
 
             var nav = new StackPanel { Margin = new Thickness(8, 0, 8, 10) };
@@ -97,14 +97,14 @@ namespace EdgeDock
             Ui.Click(keys, () => AskHotkey(0)); Line(g, "呼出快捷键", keys);
             keys = Pill(KeyName(c.AppMods, c.AppKey) + (c.AppKey != 0 && !AppKeyWorks ? "（被占用）" : ""));
             Ui.Click(keys, () => AskHotkey(1)); Line(g, "启动台快捷键", keys);
-            if (TeamsOn) { Heading(p, "应用编组"); g = Group(p); TeamKeys(g); }
         }
 
         void PlacePage(Panel p)
         {
             Heading(p, "位置");
             var g = Group(p);
-            Choice(g, "面板放在屏幕", SideNames, Side, i => { Store.C.SideAt = 0.5; SetSide(i); }); var how = Note("也可以按住 Ctrl，用左键把面板拖到想要的位置，松手就贴到最近的边。"); how.Margin = new Thickness(9, 0, 9, 9); g.Children.Add(how); if (Flat) Choice(g, "上下边的样子", FlatNames, FlatLook, i => { Store.C.FlatLook = i; Store.C.FlatWidth = Store.C.FlatHeight = 0; isle = ""; Store.Save(); Relayout(); });
+            Choice(g, "面板放在屏幕", SideNames, Side, i => { Store.C.SideAt = 0.5; SetSide(i); }); var how = Note("也可以直接拖：按住面板的空白处或顶部的时间，拖到想要的位置，松手就贴到最近的边。"); how.Margin = new Thickness(9, 0, 9, 9); g.Children.Add(how); if (Flat) Choice(g, "上下边的样子", FlatNames, FlatLook, i => { Store.C.FlatLook = i; Store.C.FlatWidth = Store.C.FlatHeight = 0; isle = ""; Store.Save(); Relayout(); });
+            else Choice(g, "左右边的样子", FlatNames, SideLook, i => { Store.C.SideLook = i; isle = ""; Store.Save(); Relayout(); });
             if (Flat) { var why = Note("和系统任务栏在同一边时，建议在「通用」里隐藏系统任务栏。"); why.Margin = new Thickness(9, 0, 9, 9); if (Side == AtBottom && !Store.C.HideTaskbar) g.Children.Add(why); }
             SizePage(p);
         }
@@ -117,7 +117,7 @@ namespace EdgeDock
             Toggle(g, "鼠标碰到屏幕边缘就滑出", !c.NoEdge, v => { c.NoEdge = !v; Store.Save(); ShowSettings(); }, !c.NoEdge ? null : HotkeyWorks ? "已关掉，只用 " + KeyName(c.HotMods, c.HotKey) + " 呼出。" : "呼出快捷键现在不能用（在「快捷键」里看），所以鼠标仍然可以呼出。");
             if (!KeysOnly) Choice(g, "触发位置", new[] { "架子旁边", "整条边缘" }, c.FullEdge ? 1 : 0, i => { c.FullEdge = i == 1; Changed(); });
             if (!KeysOnly) Choice(g, "唤出速度", new[] { "快", "中", "慢" }, Index(ShowDelays, c.ShowDelay), i => { c.ShowDelay = ShowDelays[i]; Changed(); });
-            if (Isle) { Toggle(g, "鼠标停在小岛图标上就展开", !c.IsleClick, v => { c.IsleClick = !v; Store.Save(); ShowSettings(); }, c.IsleClick ? "现在要点一下才展开。" : null); }
+            if (Slender) { Toggle(g, "鼠标停在小岛图标上就展开", !c.IsleClick, v => { c.IsleClick = !v; Store.Save(); ShowSettings(); }, c.IsleClick ? "现在要点一下才展开。" : null); }
 
             Heading(p, "收起");
             g = Group(p);
@@ -148,7 +148,6 @@ namespace EdgeDock
             Block(g, "系统托盘图标", "tray");
             Block(g, "任务管理器小组件", "perf");
             Block(g, "工作区", "spaces");
-            Block(g, "应用编组", "teams");
             Toggle(g, "文件架图标下面显示名字", Store.C.ShelfNames, v => { Store.C.ShelfNames = v; Changed(); RebuildRail(); });
 #if !WIN7
             Part(g, "正在播放的音乐", "media");

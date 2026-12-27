@@ -240,7 +240,7 @@ namespace EdgeDock
         {
             double a = first ? 13 : 0, b = last ? 13 : 0;
             row.Margin = new Thickness(3, first ? 3 : 0, 3, last ? 3 : 0);
-            if (Flat && !Isle) return new Border { Tag = place, Child = row }; // is on a card already
+            if (Flat && !Isle || Deck) return new Border { Tag = place, Child = row }; // is on a card already
             return new Border { Background = Theme.Card, BorderBrush = Theme.Stroke, BorderThickness = new Thickness(1, first ? 1 : 0, 1, last ? 1 : 0), CornerRadius = new CornerRadius(a, a, b, b), Tag = place, Child = row };
         }
 

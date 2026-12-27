@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -14,7 +14,16 @@ namespace EdgeDock
     // A click opens a program, brings it to the front or puts it away; the right button opens the settings.
     public partial class TeamStrip
     {
-        readonly bool light; DispatcherTimer guard;
+        readonly bool light; DispatcherTimer guard; readonly Dictionary<SpaceItem, FrameworkElement> dots = new Dictionary<SpaceItem, FrameworkElement>();
+
+        // Something new in this program.
+        FrameworkElement Dotted(FrameworkElement icon, SpaceItem i)
+        {
+            var g = new Grid(); g.Children.Add(icon);
+            var d = dots[i] = new System.Windows.Shapes.Ellipse { Width = 9, Height = 9, Fill = System.Windows.Media.Brushes.Red, Stroke = new System.Windows.Media.SolidColorBrush(dark ? System.Windows.Media.Color.FromRgb(0x26, 0x27, 0x2A) : System.Windows.Media.Color.FromRgb(0xEC, 0xEC, 0xEE)), StrokeThickness = 1, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 1, 1, 0), IsHitTestVisible = false };
+            d.Visibility = owner.CallOf(i) != null ? Visibility.Visible : Visibility.Collapsed; g.Children.Add(d); return g;
+        }
+        internal void Dot() { foreach (var d in dots) d.Value.Visibility = owner.CallOf(d.Key) != null ? Visibility.Visible : Visibility.Collapsed; }
 
         WF.Screen Here
         {
@@ -60,6 +69,7 @@ namespace EdgeDock
         }
         void PressLight(SpaceItem i)
         {
+            var call = owner.CallOf(i); if (call != null) { owner.Answer(call); Again(); return; } // straight to what is new
             IntPtr h; var f = GetAncestor(Native.GetForegroundWindow(), 3);
             if (owner.WindowsOf(Team).TryGetValue(i, out h) && h == f && !Native.IsIconic(h)) { Native.Minimize(h); Again(); } else owner.OpenLight(Team, i, Again);
         }
@@ -67,6 +77,15 @@ namespace EdgeDock
 
     public partial class Scanner
     {
+        // All windows of one of them, the one furthest in front first.
+        public Task<List<Row>> Each(SpaceItem i, IntPtr known)
+        {
+            return Apart<List<Row>>(() =>
+            {
+                var l = i.Kind == "folder" ? new List<IntPtr> { known } : Windows().Where(w => !Floats(w.H) && (!string.IsNullOrEmpty(i.Aumid) ? i.Aumid == w.Aumid : Named.Same(i.Exe, w.Exe))).Select(w => w.H).ToList();
+                return l.Where(Native.IsWindow).Select(h => new Row { Title = Native.Title(h), Peek = h, Window = h, Shot = "w" + h }).ToList();
+            });
+        }
         // True if something was opened or closed since.
         public Task<bool> Known(Team t, Dictionary<SpaceItem, IntPtr> known)
         {
@@ -88,7 +107,7 @@ namespace EdgeDock
     public partial class PanelWindow
     {
         const int LightMost = 12; TeamStrip lightStrip; bool onlySettings; IntPtr settingsFront;
-        static readonly int[] LightPages = { 0, 7, 12 }; // what is left to set
+        static readonly int[] LightPages = { 0, 2, 7, 13 }; // what is left to set
         static bool Lean { get { return Store.C.Light; } }
 
         internal Task<bool> KnownOf(Team t) { return scanner.Known(t, teamWindows); }
@@ -115,7 +134,7 @@ namespace EdgeDock
         {
             if (on == Lean) return; var c = Store.C; settingsPage = 0; settingsScroll = 0;
             stashPinned = pinned = false; if (shown) HidePanel(); kept = null;
-            c.Light = on; Store.Save(); SetHotkey(); WatchClips(); alerts.Clear(); ShowAlerts(); if (!c.Hidden.Contains("tray")) Tray.Set(!on);
+            c.Light = on; Store.Save(); SetHotkey(); WatchClips(); alerts.Clear(); ShowAlerts();
             if (teamWindow != null) teamWindow.Go(false); if (on && strip != null) strip.Close(); if (!on && lightStrip != null) lightStrip.Close();
             StartLight(); await Task.Delay(350); // until the panel is out of the way
             Turn(); if (on) SettingsOnly(); else { Summon(); if (!settingsOpen) ShowSettings(); }
@@ -131,7 +150,7 @@ namespace EdgeDock
         // The settings without the panel, on the screen of the strip and beside it. They stay until something else is clicked.
         public void SettingsOnly(TeamStrip from = null)
         {
-            if (from != null && !Lean) { settingsPage = 1; settingsScroll = 0; }
+            if (from != null && !Lean) { settingsPage = TeamsAt; settingsScroll = 0; }
             if (Lean && !LightPages.Contains(settingsPage)) settingsPage = 0;
             if (shown) { outSince = null; if (!settingsOpen) ShowSettings(); return; }
             if (Lean) Turn(); if (from == null) from = lightStrip;
@@ -145,6 +164,45 @@ namespace EdgeDock
             if ((Native.GetAsyncKeyState(1) < 0 || Native.GetAsyncKeyState(2) < 0) && !Native.IsOwn(c)) return true;
             if (f == settingsFront || f == IntPtr.Zero) return false; uint pid; Native.GetWindowThreadProcessId(f, out pid);
             if (pid == System.Diagnostics.Process.GetCurrentProcess().Id) { settingsFront = f; return false; } return true;
+        }
+
+        // ---------- what is new, and the windows of a program ----------
+
+        internal Alert CallOf(SpaceItem i)
+        {
+            if (alerts.Count == 0 || i.Kind == "folder") return null;
+            return alerts.FirstOrDefault(a => !string.IsNullOrEmpty(i.Aumid) && i.Aumid == a.Aumid || !string.IsNullOrEmpty(i.Exe) && (Named.Same(i.Exe, a.Exe) || Named.Same(i.Exe, Named.Main(a.Exe, a.Name))));
+        }
+
+        bool peekStrip; DispatcherTimer stripTimer; // peekStrip: the preview belongs to the strip, not to the panel
+        internal void StripPeek(TeamStrip s, Border b, SpaceItem i, bool open)
+        {
+            if (!open || Store.C.NoAppPeek) return;
+            b.ToolTip = null; // the pictures carry the names
+            b.MouseEnter += (x, e) =>
+            {
+                Native.POINT c; Native.GetCursorPos(out c); if (Math.Abs((long)c.X - clicked.X) < 5 && Math.Abs((long)c.Y - clicked.Y) < 5) return; clicked.X = int.MinValue;
+                peekRow = b; peekStrip = true; if (stripTimer != null) stripTimer.Stop();
+                var t = stripTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(peek != null && peek.IsVisible ? 200 : 380) };
+                t.Tick += (y, z) => { t.Stop(); if (peekRow == b) ShowStripPeek(s, b, i); }; t.Start();
+            };
+            b.MouseLeave += (x, e) => { if (peekRow != b) return; peekRow = null; LaterEndPeek(); };
+            b.PreviewMouseDown += (x, e) => { EndPeek(); Native.GetCursorPos(out clicked); };
+        }
+        // The icons were drawn anew: the old one does not say that the mouse has left it, the new one that it is there.
+        internal void StripRedrawn() { if (!peekStrip || peekRow == null) return; peekRow = null; LaterEndPeek(); }
+
+        async void ShowStripPeek(TeamStrip s, Border b, SpaceItem i)
+        {
+            IntPtr h; if (!WindowsOf(s.Team).TryGetValue(i, out h)) return;
+            List<Row> l; try { l = await scanner.Each(i, h); } catch (Exception e) { Util.Log(e); return; }
+            if (peekRow != b || !b.IsVisible || hold > 0 || Native.GetAsyncKeyState(1) < 0 || l.Count == 0) return;
+            MakePeek(); if (peek == null) return; Ui.Flip = OnRight; Ui.Over = 0;
+            var r = s.Box; int middle = (int)b.PointToScreen(new Point(0, b.ActualHeight / 2)).Y; FillStripPeek("strip:" + i.Name, l, OnRight ? r.L - 5 : r.R + 8, middle, s.Screen.WorkingArea);
+        }
+        void FillStripPeek(string key, List<Row> l, int left, int middle, System.Drawing.Rectangle wa)
+        {
+            peek.ShowApp(key, l, left, middle, wa, ScaleOf(wa), r => { EndPeek(); Native.Activate(r.Window); }, r => { CloseWindow(r); FillStripPeek(key, l.Where(x => x != r).ToList(), left, middle, wa); });
         }
 
         // Beside the strip, not under it.
@@ -164,7 +222,7 @@ namespace EdgeDock
             var n = Note(Lean ? "屏幕上只留一小条常用软件：点一下打开，再点一下收起，右键打开设置。原来的内容都还在，换回完整就能看到。" : "嫌功能多可以选轻量：屏幕上只留一小条常用软件，右键它打开设置。"); n.Margin = new Thickness(9, 0, 9, 9); g.Children.Add(n);
             if (!Lean) return;
             Heading(p, "小图标条"); g = Group(p);
-            var pick = Pill("选择…"); Ui.Click(pick, () => PickTeam(Store.C.LightTeam)); Line(g, "放哪些软件", pick, "最多 " + LightMost + " 个。");
+            var pick = Pill("选择…"); Ui.Click(pick, () => PickTeam(Store.C.LightTeam)); Line(g, "放哪些软件", pick, "最多 " + LightMost + " 个。"); Toggle(g, "悬停图标时预览窗口", !Store.C.NoAppPeek, v => { Store.C.NoAppPeek = !v; Store.Save(); if (lightStrip != null) lightStrip.Fill(); });
             var how = Note("按住顶端的小横条拖到想放的位置，双击它回到屏幕右边。按住图标上下拖，可以换顺序。全屏看视频、玩游戏时会自动藏起来。"); how.Margin = new Thickness(9, 4, 9, 9); g.Children.Add(how);
         }
     }

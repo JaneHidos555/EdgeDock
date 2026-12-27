@@ -92,7 +92,7 @@ namespace EdgeDock
             if (tileRest != null) tileRest.Stop(); EndPeek();
             if (WinLook == 0 && tileApp == null && sections.Children.Count > 0) tileLow = Math.Min(160, ((FrameworkElement)sections.Children[0]).ActualHeight);
             tileApp = key; tileSwapped = DateTime.UtcNow;
-            Swell(() => { DrawTiles(); sectionScroll.ScrollToTop(); if (Isle) Refit(); });
+            Swell(() => { DrawTiles(); sectionScroll.ScrollToTop(); if (Slender) Refit(); });
         }
 
         // Resting on it is enough, passing by is not.
@@ -202,15 +202,17 @@ namespace EdgeDock
         {
             var c = Store.C;
             Heading(p, "窗口怎么排"); var g = Group(p);
-            Choice(g, Isle ? "小岛里的窗口" : "窗口", WinNames, WinLook, i => { WinLook = i; tileApp = null; Store.Save(); Relayout(); });
+            if (Flat && !Isle) Toggle(g, "在应用右边列出窗口", c.FlatWins, v => { c.FlatWins = v; c.FlatWidth = 0; Store.Save(); Relayout(); }, c.FlatWins ? null : "关着时，鼠标停在应用图标上就能选它的窗口。");
+            if (Listed) { Choice(g, Isle ? "小岛里的窗口" : "窗口", WinNames, WinLook, i => { WinLook = i; tileApp = null; Store.Save(); Relayout(); });
             var how = Note(WinLook == 0 ? "每个软件占一格。窗口多的合成一格，鼠标停上去就换成它的窗口。" : WinLook == 1 ? "上面一排软件图标，鼠标停在哪个上，下面就显示它的窗口。" : "按软件和你建的分组一组一组往下排，可以拖动排序。");
             how.Margin = new Thickness(9, 0, 9, 9); g.Children.Add(how);
-            if (!Tiled) Stepper(g, "每组显示几条", c.Rows, 1, 20, v => { c.Rows = v; Changed(); });
+            if (!Tiled) Stepper(g, "每组显示几条", c.Rows, 1, 20, v => { c.Rows = v; Changed(); }); }
 
             Heading(p, "预览"); g = Group(p);
             Toggle(g, "悬停窗口时预览", !c.NoPeek, v => { c.NoPeek = !v; Store.Save(); Relayout(); });
             Toggle(g, "悬停应用图标时预览", !c.NoAppPeek, v => { c.NoAppPeek = !v; Store.Save(); Relayout(); });
 
+            if (!Listed) return;
             Heading(p, "列出哪些"); g = Group(p);
             Part(g, "浏览器标签页", "browser");
             Part(g, "ChatGPT 对话", "chat");

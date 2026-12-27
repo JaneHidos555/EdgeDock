@@ -424,7 +424,7 @@ namespace EdgeDock
             var before = Places(main);
             change();
             if (gridCard.Parent != main) return; // built anew altogether
-            main.UpdateLayout(); if (Flat) sections.UpdateLayout();
+            main.UpdateLayout(); if (Laid || Deck) sections.UpdateLayout();
             foreach (var n in Places(main))
             {
                 double was; double dy = before.TryGetValue(n.Key, out was) ? was - n.Value.Item1 : 0; bool fresh = !before.ContainsKey(n.Key);

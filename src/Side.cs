@@ -21,15 +21,16 @@ namespace EdgeDock
         static HorizontalAlignment Along { get { return OnRight ? HorizontalAlignment.Right : HorizontalAlignment.Left; } }
         static VerticalAlignment Upright { get { return Side == AtTop ? VerticalAlignment.Top : Side == AtBottom ? VerticalAlignment.Bottom : VerticalAlignment.Center; } }
         // So far from the edge; more: how much it reaches out above and below.
-        Thickness From(double x, double more = 0)
+        Thickness From(double x, double more = 0, double low = double.NaN)
         {
-            double t = (Side == AtTop ? Gap : Lower) - more, b = (Side == AtBottom ? Gap : -Lower) - more;
+            if (double.IsNaN(low)) low = Lower; double t = (Side == AtTop ? Gap : low) - more, b = (Side == AtBottom ? Gap : -low) - more;
             return OnRight ? new Thickness(0, t, x, b) : new Thickness(x, t, 0, b);
         }
 
         static double At { get { return Math.Max(0, Math.Min(1, Store.C.SideAt)); } }
         // How far below the middle the panel stands. A share of the room there is, so it always fits.
-        double Lower { get { return Flat || area.Height == 0 ? 0 : (At - 0.5) * Math.Max(0, area.Height / K - 2 * Gap - PanelHeight(area)); } }
+        double Lower { get { return Flat || area.Height == 0 ? 0 : (At - 0.5) * Math.Max(0, area.Height / K - 2 * Gap - (Pole ? barLong : PanelHeight(area))); } }
+        double PageLower { get { double r = area.Height == 0 ? 0 : Math.Max(0, area.Height / K - 2 * Gap - PanelHeight(area)) / 2; return Pole ? Math.Max(-r, Math.Min(r, Lower)) : Lower; } } // a page is taller than the island
         void Settle()
         {
             double at = Flat ? FlatAt : Gap; panel.Margin = grips.Margin = From(at); panelShadow.Margin = From(at - 24, 24);
@@ -37,7 +38,7 @@ namespace EdgeDock
         }
 
         // At the right the window always has its full width: one that grew to the left would jump at every page.
-        void Widen(double w) { if (Flat) { double full = Here0.Width / scale; if (Width != full) Width = full; return; } Width = OnRight ? Math.Min((2 * Gap + MaxWide + MaxStash + 60) * Zoom, shown || area.Width > 0 ? area.Width / scale : 99999) : w * Zoom; }
+        void Widen(double w) { if (Pole) w = Math.Max(w, 2 * Gap + PoleBar + PoleBody + 10 + FlyW + 60); if (Flat) { double full = Here0.Width / scale; if (Width != full) Width = full; return; } Width = OnRight ? Math.Min((2 * Gap + MaxWide + MaxStash + 60) * Zoom, shown || area.Width > 0 ? area.Width / scale : 99999) : w * Zoom; }
 
         int SeatX(System.Drawing.Rectangle a)
         {
@@ -63,7 +64,7 @@ namespace EdgeDock
                 int w = Store.C.FullEdge ? sc.Bounds.Width : (int)(PanelW * K);
                 return new System.Drawing.Rectangle(sc.Bounds.Left + (int)((sc.Bounds.Width - w) * At), Side == AtTop ? sc.Bounds.Top : sc.Bounds.Bottom - 2, w, 2);
             }
-            int h = Store.C.FullEdge ? wa.Height : (int)(PanelHeight(wa) * K);
+            int h = Store.C.FullEdge ? wa.Height : (int)((Pole ? barLong : PanelHeight(wa)) * K);
             return new System.Drawing.Rectangle(OnRight ? wa.Right - 2 : wa.Left, wa.Top + (int)((wa.Height - h) * At), 2, h);
         }
         static HashSet<int> Edges()
@@ -78,58 +79,91 @@ namespace EdgeDock
 
         // ---------- taken by hand ----------
 
-        // With Ctrl held the panel follows the mouse. Let go, it goes to the nearest edge and stays where along it it was dropped.
-        Native.POINT heldAt; Native.RECT heldFrom; bool carried, carrying;
+        // Taken at an empty place or at the time, or anywhere with Ctrl held, the panel follows the mouse. Let go, it goes to the nearest edge and stays where along it it was dropped.
+        Native.POINT heldAt; Native.RECT heldFrom; bool carried, carrying, loose; Border clockBox; LandingMark mark; int landSide; double landAt; WF.Screen landOn; // loose: pressed, but it may still become a click
         void Carry()
         {
+            Action take = () => { Native.GetCursorPos(out heldAt); Native.GetWindowRect(hwnd, out heldFrom); loose = true; Mouse.Capture(panel, CaptureMode.SubTree); };
+            panel.MouseLeftButtonDown += (s, e) => { if (!e.Handled && !carrying && !loose && !moving && shown && !alone) take(); };
             panel.PreviewMouseLeftButtonDown += (s, e) =>
             {
-                if (Keyboard.Modifiers != ModifierKeys.Control && (Native.GetAsyncKeyState(0x11) >= 0 || Native.GetAsyncKeyState(0x10) < 0) || moving || !shown) return;
+                loose = false; bool ctrl = Keyboard.Modifiers == ModifierKeys.Control || (Native.GetAsyncKeyState(0x11) < 0 && Native.GetAsyncKeyState(0x10) >= 0);
+                if (!ctrl && clockBox != null && clockBox.IsMouseOver && !moving && shown && !alone) { take(); return; } // only clicked, it opens the control centre
+                if (!ctrl || moving || !shown) return;
                 e.Handled = true; Native.GetCursorPos(out heldAt); Native.GetWindowRect(hwnd, out heldFrom); carrying = true; carried = false; held++; EndPeek();
                 Mouse.OverrideCursor = Cursors.SizeAll; panel.CaptureMouse();
             };
             panel.PreviewMouseMove += (s, e) =>
             {
+                if (loose)
+                {
+                    Native.POINT n; Native.GetCursorPos(out n); if (Math.Abs(n.X - heldAt.X) + Math.Abs(n.Y - heldAt.Y) < 8) return;
+                    loose = false; if (moving || !shown) { panel.ReleaseMouseCapture(); return; }
+                    carrying = true; carried = false; held++; EndPeek(); Mouse.OverrideCursor = Cursors.SizeAll;
+                }
                 if (!carrying) return;
                 e.Handled = true; Native.POINT c; Native.GetCursorPos(out c); int dx = c.X - heldAt.X, dy = c.Y - heldAt.Y;
                 if (!carried) { if (Math.Abs(dx) + Math.Abs(dy) < 8) return; carried = true; if (flyShown) { still = true; try { CloseFlyout(); Gone(); } finally { still = false; } } }
                 Native.SetWindowPos(hwnd, IntPtr.Zero, heldFrom.L + dx, heldFrom.T + dy, 0, 0, 0x15);
+                var to = Landing(c, out landSide, out landAt, out landOn); var sc = landOn;
+                if (mark == null) mark = new LandingMark(); mark.Put(to, hwnd, ScaleOf(sc.WorkingArea));
             };
-            panel.PreviewMouseLeftButtonUp += (s, e) => { if (!carrying) return; e.Handled = true; panel.ReleaseMouseCapture(); };
+            panel.PreviewMouseLeftButtonUp += (s, e) => { if (loose) { loose = false; panel.ReleaseMouseCapture(); return; } if (!carrying) return; e.Handled = true; panel.ReleaseMouseCapture(); };
             panel.LostMouseCapture += (s, e) =>
             {
-                if (!carrying || e.OriginalSource != panel) return;
+                if (e.OriginalSource != panel) return; loose = false; if (!carrying) return;
+                if (mark != null) { mark.Close(); mark = null; }
                 carrying = false; held--; Mouse.OverrideCursor = null; if (carried) Dispatcher.BeginInvoke(new Action(PutDown));
             };
         }
-        void PutDown()
+        // Where it would go from here, and how large it is there.
+        System.Drawing.Rectangle Landing(Native.POINT c, out int side, out double share, out WF.Screen sc)
         {
-            Native.POINT c; Native.GetCursorPos(out c); var sc = WF.Screen.FromPoint(new System.Drawing.Point(c.X, c.Y)); var b = sc.Bounds; var wa = sc.WorkingArea;
+            sc = WF.Screen.FromPoint(new System.Drawing.Point(c.X, c.Y)); var b = sc.Bounds; var wa = sc.WorkingArea;
             var p = panel.PointToScreen(new Point(0, 0)); var q = panel.PointToScreen(new Point(panel.ActualWidth, panel.ActualHeight));
             // The edge that is nearest to the mouse, or that the panel has been pushed against.
             var far = new[] { Math.Min(c.X - b.Left, p.X - wa.Left), Math.Min(b.Right - c.X, wa.Right - q.X), Math.Min(c.Y - b.Top, p.Y - wa.Top), Math.Min(b.Bottom - c.Y, wa.Bottom - q.Y) };
-            int side = Array.IndexOf(far, far.Min()), was = Side;
-            double w = q.X - p.X, h = q.Y - p.Y, at = side >= AtTop ? (p.X - wa.Left) / Math.Max(1, wa.Width - w) : (p.Y - wa.Top) / Math.Max(1, wa.Height - h);
-            at = Math.Max(0, Math.Min(1, at)); Store.C.SideAt = Math.Abs(at - 0.5) < 0.04 ? 0.5 : Math.Round(at, 4); // the middle is easy to find again
-            bool lying = side >= AtTop; Store.C.Side = side;
-            if (lying != was >= AtTop)
-            {
-                // It takes another shape: its middle goes where the mouse is.
-                double nw = PanelW * K, nh = PanelTall(wa) * K;
-                Store.C.SideAt = Math.Round(Math.Max(0, Math.Min(1, lying ? (c.X - nw / 2 - wa.Left) / Math.Max(1, wa.Width - nw) : (c.Y - nh / 2 - wa.Top) / Math.Max(1, wa.Height - nh))), 4);
-                if (Math.Abs(Store.C.SideAt - 0.5) < 0.04) Store.C.SideAt = 0.5;
-            }
+            side = Array.IndexOf(far, far.Min()); int was = Side; string open = isle; bool lying = side >= AtTop, turns = lying != was >= AtTop; double w = q.X - p.X, h = q.Y - p.Y;
+            if (turns || open != "") { try { Store.C.Side = side; isle = ""; w = PanelW * K; h = PanelTall(wa) * K; } finally { Store.C.Side = was; isle = open; } }
+            // In another shape its middle goes where the mouse is.
+            double g = Gap * K, across = Math.Max(0, wa.Width - 2 * g - w), down = Math.Max(0, wa.Height - 2 * g - h), at = lying ? ((turns ? c.X - w / 2 : p.X) - wa.Left - g) / Math.Max(1, across) : ((turns ? c.Y - h / 2 : p.Y) - wa.Top - g) / Math.Max(1, down);
+            at = Math.Max(0, Math.Min(1, at)); share = Math.Abs(at - 0.5) < 0.04 ? 0.5 : Math.Round(at, 4); // the middle is easy to find again
+            double x = lying ? wa.Left + g + across * share : side == AtLeft ? wa.Left + g : wa.Right - g - w, y = !lying ? wa.Top + g + down * share : side == AtTop ? wa.Top + g : wa.Bottom - g - h;
+            return new System.Drawing.Rectangle((int)x, (int)y, (int)w, (int)h);
+        }
+
+        void PutDown()
+        {
+            int side = landSide; var wa = landOn.WorkingArea; Store.C.SideAt = landAt; // where the mark was; an island may be opening by now
             area = wa; Native.SetWindowPos(hwnd, IntPtr.Zero, wa.Left, wa.Top, 0, 0, 0x15);
             SetSide(side);
         }
 
         void SetSide(int side)
         {
-            Store.C.Side = side; Store.Save(); edges = Edges(); Ui.Flip = OnRight; Ui.Over = Side == AtTop ? 1 : Side == AtBottom ? -1 : 0;
+            isle = ""; Store.C.Side = side; Store.Save(); edges = Edges(); Ui.Flip = OnRight; Ui.Over = Side == AtTop ? 1 : Side == AtBottom ? -1 : 0;
             if (!shown) { Gone(); Build(); return; }
             EndShift(); Land(); screenBeside = Beside(area);
             Relayout(); Seat(); entered = false; outSince = null; // the mouse is still where the panel was
             if (alertWindow != null) { alertWindow.Close(); alertWindow = null; }
+        }
+    }
+
+    // Shows, while the panel is carried, the place it will take.
+    class LandingMark : Window
+    {
+        readonly IntPtr hwnd; System.Drawing.Rectangle at;
+        public LandingMark()
+        {
+            WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = null; ShowInTaskbar = false; ShowActivated = false; Topmost = true; ResizeMode = ResizeMode.NoResize; IsHitTestVisible = false; Title = "Portside"; Width = Height = 10;
+            byte v = Theme.Dark ? (byte)255 : (byte)60;
+            Content = new Border { CornerRadius = new CornerRadius(Store.C.Radius), Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(46, v, v, v)), BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(150, v, v, v)), BorderThickness = new Thickness(1.5) };
+            hwnd = new System.Windows.Interop.WindowInteropHelper(this).EnsureHandle(); Native.SetWindowLong(hwnd, -20, Native.GetWindowLong(hwnd, -20) | 0x08000000 | 0x80 | 0x20);
+        }
+        public void Put(System.Drawing.Rectangle r, IntPtr under, double scale)
+        {
+            if (r == at) return; at = r; Native.SetWindowPos(hwnd, under, r.X, r.Y, r.Width, r.Height, 0x10); Screens.Fit(this, hwnd, scale); Width = r.Width / scale; Height = r.Height / scale;
+            if (!IsVisible) Show(); Native.SetWindowPos(hwnd, under, r.X, r.Y, r.Width, r.Height, 0x10);
         }
     }
 }

@@ -120,7 +120,7 @@ namespace EdgeDock
             if (!Isle) Range(g, "面板宽度", FlatW, MinFlat, MaxFlat, FlatWDefault, v => v + "px", v => { c.FlatWidth = v; apply(); });
                 if (!Isle) Range(g, "面板高度", FlatH, MinLow, MaxLow, FlatHDefault, v => v + "px", v => { c.FlatHeight = v; apply(); });
             }
-            else Range(g, "面板宽度", (int)PanelW, MinWide, MaxWide, 340, v => v + "px", v => { c.PanelWidth = v; apply(); });
+            else Range(g, "面板宽度", (int)SideW, MinWide, MaxWide, 340, v => v + "px", v => { c.PanelWidth = v; apply(); });
             int high = Math.Max(MaxHigh, MinHigh + 1);
             Range(g, Flat ? "页面高度" : "面板高度", Math.Max(MinHigh, Math.Min(c.PanelHeight, high)), MinHigh, high, Math.Min(780, high), v => v >= high ? "撑满" : v + "px", v => { c.PanelHeight = v >= high ? 9999 : v; apply(); });
             Range(g, "暂存宽度", Math.Max(MinStash, Math.Min(MaxStash, c.StashWidth)), MinStash, MaxStash, StashDefault, v => v + "px", v => { c.StashWidth = v; apply(); });

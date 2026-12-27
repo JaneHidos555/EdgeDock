@@ -143,7 +143,7 @@ namespace EdgeDock
         // After the list was drawn anew the old row is gone without the mouse having left it.
         void CheckPeek()
         {
-            if (peekRow == null || peekRow.IsDescendantOf(this)) return;
+            if (peekRow == null || peekStrip || peekRow.IsDescendantOf(this)) return;
             peekRow = null; LaterEndPeek();
         }
 

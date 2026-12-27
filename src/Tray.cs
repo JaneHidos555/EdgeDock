@@ -467,7 +467,7 @@ namespace EdgeDock
             trayArrow.Text = folded ? "\uE76C" : "\uE70D";
             string count = folded ? list.Count.ToString() : "";
             if (trayCount.Text != count) trayCount.Text = count;
-            if (Flat && flatApps != null) Dispatcher.BeginInvoke(new Action(Refit), System.Windows.Threading.DispatcherPriority.Background);
+            if (Laid && flatApps != null) Dispatcher.BeginInvoke(new Action(Refit), System.Windows.Threading.DispatcherPriority.Background);
             if (folded) return; // nothing to draw until it is opened again
             if (!list.Select(i => i.Key).SequenceEqual(trayRow.Children.OfType<Border>().Select(b => (string)b.Tag)))
             {

@@ -69,7 +69,7 @@ namespace EdgeDock
         public static bool Never(string exe) { return Named.Same(exe, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe")); }
         static void Raise(IntPtr h, TrayIcon t)
         {
-            var r = Raised; if (r == null || Store.C.NoAlerts || Store.C.Light) return;
+            var r = Raised; if (r == null || Store.C.NoAlerts) return;
             string exe = ExeOf(h); if (exe != null && JustMoved(exe)) return;
             uint pid = PidOf(h);
             if (exe != null) r(new Alert { Exe = exe, Pid = pid, Aumid = Named.AumidOf(pid) ?? (Native.Class(h) == "ApplicationFrameWindow" ? Native.WindowAumid(h) : null), Window = t == null ? h : IntPtr.Zero, Tray = t, Last = DateTime.UtcNow });
@@ -121,13 +121,13 @@ namespace EdgeDock
             if (n > 0) AlertsChanged(); else ShowAlerts();
             if (alerts.Count == 0) alertTimer.Stop();
         }
-        void AlertsChanged() { if (shown && !moving) RebuildGrid(); ShowAlerts(); }
+        void AlertsChanged() { if (shown && !moving) RebuildGrid(); ShowAlerts(); if (lightStrip != null) lightStrip.Dot(); }
 
         // While the panel is out the icons in it carry a dot instead.
         void ShowAlerts()
         {
             var sc = WF.Screen.PrimaryScreen;
-            if (alerts.Count == 0 || (shown && !alone) || Native.ForegroundIsFullscreen(sc.Bounds)) { if (alertWindow != null) { alertWindow.Close(); alertWindow = null; } return; }
+            if (alerts.Count == 0 || Lean || (shown && !alone) || Native.ForegroundIsFullscreen(sc.Bounds)) { if (alertWindow != null) { alertWindow.Close(); alertWindow = null; } return; }
             if (alertWindow == null) alertWindow = new AlertWindow(this);
             alertWindow.Set(alerts, sc.WorkingArea, ScaleOf(sc.WorkingArea));
         }
@@ -165,8 +165,8 @@ namespace EdgeDock
         void AlertSettings(Panel p)
         {
             var c = Store.C;
-            Heading(p, "弹出提醒"); var g = Group(p);
-            Toggle(g, "有新消息时在屏幕边上弹出", !c.NoAlerts, v => { c.NoAlerts = !v; Store.Save(); if (!v) { alerts.Clear(); AlertsChanged(); } ShowSettings(); }, "软件的托盘图标或任务栏按钮闪烁时弹出，点一下就打开。");
+            Heading(p, Lean ? "红点提醒" : "弹出提醒"); var g = Group(p);
+            Toggle(g, Lean ? "有新消息时在图标上亮红点" : "有新消息时在屏幕边上弹出", !c.NoAlerts, v => { c.NoAlerts = !v; Store.Save(); if (!v) { alerts.Clear(); AlertsChanged(); } ShowSettings(); }, Lean ? "放在小图标条里的软件才会亮。点一下就打开。" : "软件的托盘图标或任务栏按钮闪烁时弹出，点一下就打开。");
             if (c.NoAlerts) return;
             var apps = CallingApps(); int off = apps.Count(a => a.Off);
             if (!Fold(g, "alerts", "\uE74C", "哪些软件可以提醒", off > 0 ? "已关掉 " + off + " 个" : "每个软件都能单独关掉")) return;

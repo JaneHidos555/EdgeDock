@@ -46,6 +46,8 @@ namespace EdgeDock
         public List<string> TrayCalls = new List<string>(); // names of those that blink beside the clock: their buttons do not count
         public Dictionary<string, string> Alerted = new Dictionary<string, string>(); // those that have called so far, with their names
         public int Side;                                     // edge of the screen: 0 left, 1 right, 2 top, 3 bottom
+        public int SideLook = 2;                             // at the left or right: 0 cards, 1 island, 2 drawer
+        public bool FlatWins, FlatSlim;                      // at the top or bottom: the list of windows beside the programs; FlatSlim: the width has been made to fit without it
         public int IsleWidth, IsleHeight;                    // the island, 0: the usual size
         public int FlatLook, FlatWidth, FlatHeight;          // at the top or bottom: 0 cards, 1 island, 2 drawer; no size: the usual one
         public bool IsleClick;                               // the island opens its parts only with a click, not when the mouse rests on them

@@ -108,7 +108,7 @@ namespace EdgeDock
 
         public void Fill()
         {
-            if (drag > 1) { stale = true; return; } cells.Clear(); if (light) { dark = Theme.Dark; place = 3; }
+            if (drag > 1) { stale = true; return; } cells.Clear(); if (light) { dots.Clear(); owner.StripRedrawn(); dark = Theme.Dark; place = 3; }
             Brush text = new SolidColorBrush(dark ? Color.FromRgb(0xE6, 0xE6, 0xE8) : Color.FromRgb(0x3A, 0x3A, 0x3E)), over = new SolidColorBrush(dark ? Color.FromArgb(0x2C, 255, 255, 255) : Color.FromArgb(0x1C, 0, 0, 0));
             var open = owner.WindowsOf(Team); var top = new StackPanel(); var side = place == 1 || place == 2 && owner.OnLeft || place == 3 && (light ? PanelWindow.Side == PanelWindow.AtRight : Store.C.StripRight) ? PlacementMode.Left : PlacementMode.Right;
             var bar = new Border { Height = 12, Background = Brushes.Transparent, Cursor = Cursors.SizeAll, Child = new Border { Width = 14, Height = 3, CornerRadius = new CornerRadius(1.5), Background = text, Opacity = 0.35, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
@@ -116,7 +116,7 @@ namespace EdgeDock
             foreach (var x in Team.Items)
             {
                 var i = x; IntPtr h; bool has = open.TryGetValue(i, out h) && Native.IsWindow(h), on = has && h == cur; var icon = owner.TeamFace(i, 20); icon.HorizontalAlignment = HorizontalAlignment.Center; icon.VerticalAlignment = VerticalAlignment.Center; icon.Opacity = has ? 1 : 0.4;
-                var b = Cellar(icon, on ? over : null, over, 28); b.Margin = new Thickness(0, 0, 0, Cell - 28); b.Tag = i; Ui.Tip(b, has ? i.Name : i.Name + "（没打开，点一下打开）", side); Ui.Click(b, () => { if (light) PressLight(i); else owner.ShowOf(Team, i); }); top.Children.Add(b); cells.Add(b);
+                var b = Cellar(light ? Dotted(icon, i) : icon, on ? over : null, over, 28); b.Margin = new Thickness(0, 0, 0, Cell - 28); b.Tag = i; Ui.Tip(b, has ? i.Name : i.Name + "（没打开，点一下打开）", side); Ui.Click(b, () => { if (light) PressLight(i); else owner.ShowOf(Team, i); }); top.Children.Add(b); cells.Add(b); if (light) owner.StripPeek(this, b, i, has);
             }
             var foot = new StackPanel { Margin = new Thickness(0, 0, 0, 6), VerticalAlignment = VerticalAlignment.Bottom };
             var pick = Cellar(Ui.Glyph("\uE710", 11, text), null, over, 24); Ui.Tip(pick, "增减软件", side); Ui.Click(pick, () => owner.PickTeam(Team)); pick.Margin = new Thickness(0, 0, 0, 2); foot.Children.Add(pick);

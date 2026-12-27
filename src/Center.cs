@@ -36,9 +36,9 @@ namespace EdgeDock
             if (center) d.Children.Add(more);
             d.Children.Add(clockTime); d.Children.Add(two);
             var all = new StackPanel(); if (Board) more.Visibility = Visibility.Collapsed;
-            if (Isle) { more.Visibility = two.Visibility = Visibility.Collapsed; clockTime.FontSize *= 0.66; } all.Children.Add(d); if (!Isle) BuildZones(all); else zoneLines.Clear();
+            if (Slender) { more.Visibility = two.Visibility = Visibility.Collapsed; clockTime.FontSize *= Pole ? 0.57 : 0.66; } all.Children.Add(d); if (!Slender) BuildZones(all); else zoneLines.Clear();
             var b = center ? Ui.Hoverable(all, 12) : new Border { Child = all, Background = Brushes.Transparent };
-            b.Padding = new Thickness(6, 0, 8, 3); b.Margin = new Thickness(0, 0, 0, 8); if (Board) b.Padding = new Thickness(9, 4, 4, 7); else if (Isle) b.Padding = new Thickness(9, 6, 9, 8);
+            clockBox = b; b.Padding = new Thickness(6, 0, 8, 3); b.Margin = new Thickness(0, 0, 0, 8); if (Board) b.Padding = new Thickness(9, 4, 4, 7); else if (Pole) b.Padding = new Thickness(5, 5, 5, 6); else if (Isle) b.Padding = new Thickness(9, 6, 9, 8);
             if (center) { Ui.Tip(b, "打开控制中心", PlacementMode.Right); Ui.Click(b, ToggleCenter); }
             b.ContextMenu = Menu(); b.ContextMenu.Items.Add(Ui.Item("添加其他地区的时间…", AddZone));
             if (Store.C.Zones.Count > 0) b.ContextMenu.Items.Add(new Separator());

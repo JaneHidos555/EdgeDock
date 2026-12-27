@@ -12,7 +12,8 @@ namespace EdgeDock
     public partial class PanelWindow
     {
         public const int MinWide = 270, MaxWide = 640, MinHigh = 360;
-        double PanelW { get { return Flat ? Wide(Here0) : Math.Max(MinWide, Math.Min(MaxWide, Store.C.PanelWidth)); } }
+        double PanelW { get { return Flat ? Wide(Here0) : Pole ? PoleW : SideW; } }
+        static double SideW { get { return Math.Max(MinWide, Math.Min(MaxWide, Store.C.PanelWidth)); } }
         double MainW { get { return PanelW - RailW; } }
         int MaxHigh { get { return (int)((shown ? area.Height : System.Windows.Forms.Screen.PrimaryScreen.WorkingArea.Height) / K - 40); } }
         FrameworkElement panelShadow, flyShadow;
@@ -22,10 +23,11 @@ namespace EdgeDock
         {
             var frame = new Grid { HorizontalAlignment = Along, VerticalAlignment = Upright, Margin = panel.Margin };
             foreach (var p in new[] { WidthProperty, HeightProperty }) frame.SetBinding(p, new System.Windows.Data.Binding(p.Name) { Source = panel });
-            var outer = OnRight ? HorizontalAlignment.Left : HorizontalAlignment.Right; bool top = Side == AtBottom;
+            var outer = OnRight ? HorizontalAlignment.Left : HorizontalAlignment.Right; bool top = Side == AtBottom; lowGrips.Clear();
+            if (Pole) { var g = Grip(1, 0, outer, VerticalAlignment.Stretch, Cursors.SizeWE); g.Visibility = isle == "" ? Visibility.Collapsed : Visibility.Visible; lowGrips.Add(g); frame.Children.Add(g); return frame; }
             if (Flat)
             {
-                lowGrips.Clear(); int away = top ? -1 : 1; var edge = top ? VerticalAlignment.Top : VerticalAlignment.Bottom;
+                int away = top ? -1 : 1; var edge = top ? VerticalAlignment.Top : VerticalAlignment.Bottom;
                 frame.Children.Add(Grip(1, 0, HorizontalAlignment.Right, VerticalAlignment.Stretch, Cursors.SizeWE)); frame.Children.Add(Grip(-1, 0, HorizontalAlignment.Left, VerticalAlignment.Stretch, Cursors.SizeWE));
                 lowGrips.Add(Grip(0, away, HorizontalAlignment.Stretch, edge, Cursors.SizeNS)); lowGrips.Add(Grip(1, away, HorizontalAlignment.Right, edge, top ? Cursors.SizeNESW : Cursors.SizeNWSE)); lowGrips.Add(Grip(-1, away, HorizontalAlignment.Left, edge, top ? Cursors.SizeNWSE : Cursors.SizeNESW));
                 foreach (var x in lowGrips) { x.Visibility = Isle && isle == "" ? Visibility.Collapsed : Visibility.Visible; frame.Children.Add(x); }
@@ -90,6 +92,7 @@ namespace EdgeDock
                 if (Math.Abs(w - PanelW) >= 1) Store.C.FlatWidth = (int)Math.Round(Math.Max(MinFlat, Math.Min(MaxFlat, w))); if (Math.Abs(h - panel.Height) >= 1) Store.C.FlatHeight = (int)Math.Round(Math.Max(MinLow, Math.Min(MaxLow, h)));
                 Sizes(area); return;
             }
+            if (Pole) { Store.C.PanelWidth = (int)Math.Round(Math.Max(PoleBody > 230 || w > PanelW ? 302 : MinWide, Math.Min(MaxWide, w - PoleBar - 10 + RailW))); Sizes(area); Refit(); return; }
             Store.C.PanelWidth = (int)Math.Round(Math.Max(MinWide, Math.Min(MaxWide, w)));
             if (Math.Abs(h - panel.Height) >= 1)
             {
@@ -107,12 +110,12 @@ namespace EdgeDock
         // Spreads the symbols over the whole width.
         void FitTiles()
         {
-            double w = (Flat ? AppsW - 16 : MainW - 24) - 2;
+            double w = (Laid ? AppsW - 16 : Deck ? PanelW - 2 - 16 - 64 - 8 - 12 : MainW - 24) - 2;
             double t = w - 2 * TilePad - 2;
             // In whole pixels, or rounding would push the last one into the next line.
             double n = Math.Floor(t / 42);
-            if (Flat && grid.Children.Count > 0) { int all = grid.Children.Count, lines = (int)Math.Ceiling(all / n); n = Math.Ceiling((double)all / lines); } // even lines instead of a full one and a rest
-            grid.ItemWidth = Math.Min(Flat ? 60 : 999, Math.Floor((t * K - 2) / n) / K); grid.MaxWidth = Flat ? n * grid.ItemWidth + 1 : double.PositiveInfinity;
+            if (Laid && grid.Children.Count > 0) { int all = grid.Children.Count, lines = (int)Math.Ceiling(all / n); n = Math.Ceiling((double)all / lines); } // even lines instead of a full one and a rest
+            grid.ItemWidth = Math.Min(Laid ? 60 : 999, Math.Floor((t * K - 2) / n) / K); grid.MaxWidth = Laid ? n * grid.ItemWidth + 1 : double.PositiveInfinity;
             trayRow.ItemWidth = Math.Floor(((w - 12) * K - 2) / Math.Floor((w - 12) / 28.5)) / K;
         }
 
@@ -127,15 +130,15 @@ namespace EdgeDock
 
         FrameworkElement Meter()
         {
-            var p = new StackPanel(); if (Isle) p.Orientation = Orientation.Horizontal; else p.Width = MeterW; meterLong = Isle ? 112 : MeterW; // side by side there
+            var p = new StackPanel(); if (Slender) p.Orientation = Orientation.Horizontal; else p.Width = MeterW; meterLong = Isle ? 112 : Pole ? Math.Min(112, (PoleBody - 60) / 2) : MeterW; // side by side there
             Action<string, bool> line = (name, cpu) =>
             {
                 var d = new DockPanel(); var n = Ui.Text("–", 10.5, Theme.Text, true); DockPanel.SetDock(n, Dock.Right);
                 d.Children.Add(n); d.Children.Add(Ui.Text(name, 10.5, Theme.Sub));
                 var bar = new Border { Height = 3, CornerRadius = new CornerRadius(1.5), Background = Theme.Accent, HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
-                Panel to = p; if (Isle) { to = new StackPanel { Width = meterLong, Margin = new Thickness(0, 0, cpu ? 18 : 0, 0) }; p.Children.Add(to); }
+                Panel to = p; if (Slender) { to = new StackPanel { Width = meterLong, Margin = new Thickness(0, 0, cpu ? 18 : 0, 0) }; p.Children.Add(to); }
                 to.Children.Add(d);
-                to.Children.Add(new Border { Height = 3, CornerRadius = new CornerRadius(1.5), Background = Theme.Track, Margin = new Thickness(0, 3, 0, cpu && !Isle ? (Board ? 3 : 7) : 1), Child = bar });
+                to.Children.Add(new Border { Height = 3, CornerRadius = new CornerRadius(1.5), Background = Theme.Track, Margin = new Thickness(0, 3, 0, cpu && !Slender ? (Board ? 3 : 7) : 1), Child = bar });
                 if (cpu) { cpuText = n; cpuBar = bar; } else { memText = n; memBar = bar; }
             };
             line("CPU", true); line("内存", false);
