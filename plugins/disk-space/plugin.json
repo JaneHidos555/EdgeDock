@@ -1,0 +1,11 @@
+{
+  "id": "disk-space",
+  "name": "磁盘空间",
+  "author": "JaneHidos555",
+  "version": "1.0",
+  "description": "每个盘还剩多少，点一下打开。快满的盘会标出来。",
+  "glyph": "EDA2",
+  "run": "main.ps1",
+  "refresh": 300,
+  "win7": false
+}
