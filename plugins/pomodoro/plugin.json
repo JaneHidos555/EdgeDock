@@ -1,0 +1,11 @@
+{
+  "id": "pomodoro",
+  "name": "番茄钟",
+  "author": "JaneHidos555",
+  "version": "1.0",
+  "description": "专注 25 分钟，休息 5 分钟。点一下开始，再点一下停下。",
+  "glyph": "E916",
+  "run": "main.ps1",
+  "refresh": 10,
+  "win7": false
+}
