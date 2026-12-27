@@ -49,7 +49,7 @@ namespace EdgeDock
         void BuildZones(Panel into)
         {
             zoneLines.Clear();
-            var g = new UniformGrid { Columns = 2, Margin = new Thickness(1, 3, 0, 1) };
+            var g = new UniformGrid { Columns = 2, Margin = new Thickness(1, 3, 0, 1) }; if (Board) g.Columns = 1;
             foreach (var x in Store.C.Zones)
             {
                 var z = ZoneOf(x.Id); if (z == null) continue;

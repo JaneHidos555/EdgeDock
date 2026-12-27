@@ -113,6 +113,19 @@ namespace EdgeDock
             });
         }
 
+        // Password managers mark what must not be written down.
+        public static Task<bool> Secret(IntPtr owner)
+        {
+            return Task.Run(() =>
+            {
+                if (IsClipboardFormatAvailable(RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing")) || IsClipboardFormatAvailable(RegisterClipboardFormat("Clipboard Viewer Ignore"))) return true;
+                uint may = RegisterClipboardFormat("CanIncludeInClipboardHistory"); if (!IsClipboardFormatAvailable(may)) return false;
+                if (!Open(owner)) return true;
+                try { IntPtr h = GetClipboardData(may), p = h == IntPtr.Zero ? h : GlobalLock(h); if (p == IntPtr.Zero) return true; try { return Marshal.ReadInt32(p) == 0; } finally { GlobalUnlock(h); } }
+                finally { CloseClipboard(); }
+            });
+        }
+
         // Waits until nobody holds the clipboard, so that reading it does not have to wait.
         public static Task<bool> Free(IntPtr owner)
         {

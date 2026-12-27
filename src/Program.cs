@@ -6,34 +6,24 @@ using System.Windows;
 using Microsoft.Win32;
 using WF = System.Windows.Forms;
 
-// The program is called Portside. Its file, assembly and repository keep the first name, EdgeDock: every version so far looks for these when it updates.
+// The program is called Portside. The assembly inside keeps the first name, EdgeDock: versions before 2.4 check it when they update (see NewName).
 [assembly: AssemblyTitle("Portside")]
 [assembly: AssemblyProduct("Portside")]
-[assembly: AssemblyVersion("1.9.8.0")]
+[assembly: AssemblyVersion("2.5.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")] // turns on scaling per screen
 
 namespace EdgeDock
 {
     public static class Program
     {
-        const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-
         public static string Version { get { return "v" + Assembly.GetExecutingAssembly().GetName().Version.ToString(3)
 #if WIN7
             + " (Win7)"
 #endif
             ; } }
 
-        public static bool Autostart
-        {
-            get { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) return k != null && k.GetValue("EdgeDock") != null; }
-        }
-        public static void ToggleAutostart()
-        {
-            using (var k = Registry.CurrentUser.CreateSubKey(RunKey))
-                if (k.GetValue("EdgeDock") != null) k.DeleteValue("EdgeDock");
-                else k.SetValue("EdgeDock", "\"" + Assembly.GetExecutingAssembly().Location + "\"");
-        }
+        public static bool Autostart { get { return NewName.Autostart; } }
+        public static void ToggleAutostart() { NewName.Autostart = !NewName.Autostart; }
 
 #if WIN7
         // An older .NET lacks parts the panel needs. Say so instead of breaking down.
@@ -63,6 +53,8 @@ namespace EdgeDock
             // Starting it a second time just opens the panel of the running one.
             var signal = new EventWaitHandle(false, EventResetMode.AutoReset, "EdgeDock.Show" + Environment.GetEnvironmentVariable("EDGEDOCK_INSTANCE"), out first);
             if (!first) { signal.Set(); return; }
+            if (NewName.Take(quiet)) return;
+            NewName.Settle();
 
             Store.Load();
             AppDomain.CurrentDomain.UnhandledException += (s, e) => { Util.Log((Exception)e.ExceptionObject); Taskbar.Restore(); };
@@ -73,13 +65,13 @@ namespace EdgeDock
             var panel = new PanelWindow();
 
             var menu = new WF.ContextMenuStrip();
-            menu.Items.Add("打开面板", null, (s, e) => panel.Summon());
+            var open = new WF.ToolStripMenuItem("打开面板", null, (s, e) => panel.Summon()); menu.Items.Add(open);
             var auto = new WF.ToolStripMenuItem("开机自动启动", null, (s, e) => ToggleAutostart());
             menu.Items.Add(auto);
             var bar = new WF.ToolStripMenuItem("隐藏系统任务栏", null, (s, e) => Taskbar.Set(!Store.C.HideTaskbar));
             menu.Items.Add(bar);
             menu.Items.Add("退出", null, (s, e) => app.Shutdown());
-            menu.Opening += (s, e) => { auto.Checked = Autostart; bar.Checked = Store.C.HideTaskbar; };
+            menu.Opening += (s, e) => { open.Text = Store.C.Light ? "设置" : "打开面板"; auto.Checked = Autostart; bar.Checked = Store.C.HideTaskbar; };
             var tray = new WF.NotifyIcon
             {
                 Icon = System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location),
@@ -90,10 +82,11 @@ namespace EdgeDock
             SystemEvents.PowerModeChanged += (s, e) => { if (e.Mode == PowerModes.StatusChange && WF.SystemInformation.PowerStatus.PowerLineStatus == WF.PowerLineStatus.Online) app.Dispatcher.BeginInvoke(new Action(Saver.Restore)); };
             if (Store.C.HideTaskbar) Taskbar.Apply();
             Shrink.Start();
-            if (!Store.C.Hidden.Contains("tray")) Tray.Set(true);
+            if (!Store.C.Hidden.Contains("tray") && !Store.C.Light) Tray.Set(true);
+            panel.StartLight();
 
             ThreadPool.RegisterWaitForSingleObject(signal, (s, t) => app.Dispatcher.BeginInvoke(new Action(panel.Summon)), null, -1, false);
-            if (!quiet) app.Dispatcher.BeginInvoke(new Action(panel.Summon));
+            if (!quiet && !Store.C.Light) app.Dispatcher.BeginInvoke(new Action(panel.Summon));
             panel.StartUpdates();
             app.Run();
             GC.KeepAlive(signal);

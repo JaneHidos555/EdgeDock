@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -28,13 +28,13 @@ namespace EdgeDock
     {
         public const string Home = "https://github.com/JaneHidos555/EdgeDock";
 #if TESTFEED
-        const string Feed = "http://127.0.0.1:8377/latest", Files = "http://127.0.0.1:8377/";
+        static string Feed(string repo) { return "http://127.0.0.1:8377/" + repo + "/latest"; }
+        static string Files(string repo) { return "http://127.0.0.1:8377/" + repo + "/"; }
 #else
-        const string Feed = "https://api.github.com/repos/JaneHidos555/Portside/releases/latest";
-        const string OriginalFeed = "https://api.github.com/repositories/1508829625/releases/latest";
-        const string Files = Home + "/releases/download/";
-        const string PortsideFiles = "https://github.com/JaneHidos555/Portside/releases/download/";
+        static string Feed(string repo) { return "https://api.github.com/repos/JaneHidos555/" + repo + "/releases/latest"; }
+        static string Files(string repo) { return "https://github.com/JaneHidos555/" + repo + "/releases/download/"; }
 #endif
+        static readonly string[] Repos = { "Portside", "EdgeDock" }; // the project may take its new name at any time
 #if WIN7
         const string Kind = "windows7";
 #else
@@ -48,7 +48,7 @@ namespace EdgeDock
         public static event Action Changed;
 
         static string Folder { get { return Path.Combine(Store.Dir, "update"); } }
-        static string Fresh { get { return Path.Combine(Folder, "EdgeDock.new.exe"); } }
+        static string Fresh { get { return Path.Combine(Folder, "Portside.new.exe"); } }
         static Version Mine { get { return Short(Assembly.GetExecutingAssembly().GetName().Version); } }
         static Version Short(Version v) { return new Version(v.Major, v.Minor, Math.Max(0, v.Build)); }
 
@@ -81,10 +81,10 @@ namespace EdgeDock
             catch (Exception e) { Util.Log(e); Now(Stage.Failed, "更新出错：" + e.Message); }
         }
 
-        static byte[] Get(string url, int most)
+        public static byte[] Get(string url, int most)
         {
             var q = (HttpWebRequest)WebRequest.Create(url);
-            q.UserAgent = "EdgeDock"; q.Timeout = q.ReadWriteTimeout = 30000;
+            q.UserAgent = "Portside"; q.Timeout = q.ReadWriteTimeout = 30000;
             using (var r = q.GetResponse())
             using (var s = r.GetResponseStream())
             using (var m = new MemoryStream())
@@ -95,37 +95,18 @@ namespace EdgeDock
             }
         }
 
+        // Something of this project, under whichever of its names it is found.
+        public static byte[] Project(Func<string, string> url, int most)
+        {
+            try { return Get(url(Repos[0]), most); }
+            catch (WebException e) { var r = e.Response as HttpWebResponse; if (r == null || r.StatusCode != HttpStatusCode.NotFound) throw; }
+            return Get(url(Repos[1]), most);
+        }
+
         // The newest release if it is newer than this program, otherwise null.
-        static byte[] Latest()
-        {
-#if TESTFEED
-            return Get(Feed, 5000000);
-#else
-            try { return Get(Feed, 5000000); }
-            catch (WebException ex)
-            {
-                var response = ex.Response as HttpWebResponse;
-                if (response == null || response.StatusCode != HttpStatusCode.NotFound) throw;
-                response.Close();
-                return Get(OriginalFeed, 5000000);
-            }
-#endif
-        }
-
-        static bool ProjectAsset(string url)
-        {
-            if (String.IsNullOrEmpty(url)) return false;
-            if (url.StartsWith(Files, StringComparison.OrdinalIgnoreCase)) return true;
-#if TESTFEED
-            return false;
-#else
-            return url.StartsWith(PortsideFiles, StringComparison.OrdinalIgnoreCase);
-#endif
-        }
-
         static Offer Look()
         {
-            var d = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Dictionary<string, object>>(Encoding.UTF8.GetString(Latest()));
+            var d = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Dictionary<string, object>>(Encoding.UTF8.GetString(Project(Feed, 5000000)));
             Version v;
             if (!Version.TryParse(((string)d["tag_name"]).TrimStart('v', 'V'), out v)) throw new Plain("看不懂最新版本的版本号。");
             v = Short(v);
@@ -137,7 +118,7 @@ namespace EdgeDock
                 object sha; a.TryGetValue("digest", out sha);
                 string url = (string)a["browser_download_url"];
                 // Only a file of this project, and only one that can be checked.
-                if (!ProjectAsset(url) || !(sha is string) || !((string)sha).StartsWith("sha256:")) break;
+                if (!Repos.Any(x => url.StartsWith(Files(x), StringComparison.OrdinalIgnoreCase)) || !(sha is string) || !((string)sha).StartsWith("sha256:")) break;
                 return new Offer { Version = v, Url = url, Sha = ((string)sha).Substring(7), Size = Convert.ToInt64(a["size"]) };
             }
             throw new Plain("发现新版本 v" + v + "，但没有适合这台电脑的安装包，请到下载页看看。");
@@ -152,19 +133,19 @@ namespace EdgeDock
             Directory.CreateDirectory(Folder);
             using (var z = new ZipArchive(new MemoryStream(zip)))
             {
-                var e = z.Entries.FirstOrDefault(x => x.Name.Equals("EdgeDock.exe", StringComparison.OrdinalIgnoreCase));
+                var e = z.Entries.FirstOrDefault(x => x.Name.Equals(NewName.Now, StringComparison.OrdinalIgnoreCase)) ?? z.Entries.FirstOrDefault(x => x.Name.Equals(NewName.Before, StringComparison.OrdinalIgnoreCase));
                 if (e == null || e.Length > Largest) throw new Plain("安装包里没有找到程序，没有安装。");
                 using (var from = e.Open()) using (var to = File.Create(Fresh)) from.CopyTo(to);
             }
             // The version inside has to be the one announced, or it would be fetched again and again.
             AssemblyName n;
             try { n = AssemblyName.GetAssemblyName(Fresh); } catch (BadImageFormatException) { throw new Plain("安装包里的程序打不开，没有安装。"); }
-            if (n.Name != "EdgeDock" || Short(n.Version) != o.Version) throw new Plain("安装包里的程序版本不对，没有安装。");
+            if (n.Name != "EdgeDock" && n.Name != "Portside" || Short(n.Version) != o.Version) throw new Plain("安装包里的程序版本不对，没有安装。");
         }
 
         // A name for the old file. An earlier one may still be in use, for example by this very program if somebody has
         // put a new file in its place while it was running; then it stays, and the next name is taken.
-        static string Free(string stem)
+        public static string Free(string stem)
         {
             for (int n = 1; ; n++)
             {
@@ -271,7 +252,7 @@ namespace EdgeDock
                 default: note = "当前版本 " + Program.Version + "，有新版本会直接安装并重启"; act = CheckButton("检查更新"); break;
             }
             Line(g, "检查更新", act, note);
-            if (Updater.State == Stage.Failed) Line(g, "手动下载", Act("打开下载页", () => { Util.Start(Updater.Home + "/releases/latest"); Leave(); }), "下载后解压，用新的 EdgeDock.exe 换掉旧的，data 文件夹留着。");
+            if (Updater.State == Stage.Failed) Line(g, "手动下载", Act("打开下载页", () => { Util.Start(Updater.Home + "/releases/latest"); Leave(); }), "下载后解压，用新的 Portside.exe 换掉旧的，data 文件夹留着。");
         }
         Border CheckButton(string text) { return Act(text, CheckNow); }
 

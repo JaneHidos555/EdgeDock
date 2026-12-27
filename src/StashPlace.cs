@@ -19,7 +19,8 @@ namespace EdgeDock
         void StashPage(Panel p)
         {
             var c = Store.C;
-            Heading(p, "占用");
+            ClipSettings(p);
+            Heading(p, "暂存占用");
             var g = Group(p);
             int n = StashStore.Chats.Sum(x => x.Items.Count); var own = StashStore.OwnFiles(); long size = 0;
             foreach (string f in own) try { size += new FileInfo(f).Length; } catch (IOException) { }

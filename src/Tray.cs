@@ -20,7 +20,7 @@ namespace EdgeDock
     {
         public string Key, Tip = "", App = ""; public IntPtr Window; public uint Id; public int Callback, Version = -1, State; public Guid Guid; // Version: -1 as long as the program has not been heard to name one
         public bool Silent { get { return Callback == 0; } } // is in the taskbar, but has never said how it wants to be told of a click
-        public BitmapSource Image; public bool Blank; public DateTime Went, Blinks; // when it last disappeared, and when it was last seen to blink
+        public BitmapSource Image; public bool Blank; public int Row; public DateTime Went, Blinks; // when it last disappeared, and when it was last seen to blink
     }
 
     // Programs announce their notification icons by sending a message to the window of class Shell_TrayWnd.
@@ -318,7 +318,7 @@ namespace EdgeDock
             if (blank == t.Blank) return;
             t.Blank = blank; if (!blank) return;
             var now = DateTime.UtcNow; bool again = (now - t.Went).TotalSeconds < 2.5; t.Went = now;
-            if (!again) return;
+            t.Row = again ? t.Row + 1 : 1; if (t.Row < 3) return; // once or twice may be anything
             t.Blinks = now; Alerts.Blink(t);
         }
         static bool Empty(BitmapSource s)
@@ -467,6 +467,7 @@ namespace EdgeDock
             trayArrow.Text = folded ? "\uE76C" : "\uE70D";
             string count = folded ? list.Count.ToString() : "";
             if (trayCount.Text != count) trayCount.Text = count;
+            if (Flat && flatApps != null) Dispatcher.BeginInvoke(new Action(Refit), System.Windows.Threading.DispatcherPriority.Background);
             if (folded) return; // nothing to draw until it is opened again
             if (!list.Select(i => i.Key).SequenceEqual(trayRow.Children.OfType<Border>().Select(b => (string)b.Tag)))
             {

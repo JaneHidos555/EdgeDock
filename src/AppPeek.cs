@@ -60,7 +60,7 @@ namespace EdgeDock
             Content = all;
 
             int W = (int)Math.Round(w * scale), H = (int)Math.Round(h * scale);
-            int px = Math.Min(left, area.Right - W - 4), py = Math.Max(area.Top + 6, Math.Min(middle - H / 2, area.Bottom - H - 6));
+            int px = Ui.Flip ? Math.Max(area.Left + 4, left - W) : Math.Min(left, area.Right - W - 4), py = Math.Max(area.Top + 6, Math.Min(middle - H / 2, area.Bottom - H - 6)); if (Ui.Over != 0) Beyond(left, middle, W, H, area, out px, out py);
             Native.SetWindowPos(hwnd, new IntPtr(-1), px, py, W, H, 0x10);
             Screens.Fit(this, hwnd, scale);
             Width = W / scale; Height = H / scale;

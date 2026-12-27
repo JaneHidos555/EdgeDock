@@ -38,14 +38,22 @@ namespace EdgeDock
         public List<string> SignOrder = new List<string>(); // signs of the stash as the user put them, the first row first
         public List<string> FolderTabs = new List<string>(); public int FolderTab; // open folders, and the one in front
         public int FolderSort; // 0 time, 1 name, 2 size, 3 kind
-        public bool FolderListView, FullEdge, OpenStash, HideTaskbar, NoPeek, NoAppPeek, NoAlerts, NoLog, NoUpdate, NoMotion, ShelfNames;
+        public bool FolderListView, FullEdge, OpenStash, HideTaskbar, NoPeek, NoAppPeek, NoAlerts, NoLog, NoUpdate, NoMotion, ShelfNames, NoEdge; // NoEdge: only the keys bring it out
         public string SiteBrowser;                           // the program web sites open in, null: that of Windows
         public List<ZoneItem> Zones = new List<ZoneItem>();  // other places whose time is shown
         public Dictionary<string, ShelfItem> Faces = new Dictionary<string, ShelfItem>(); // own looks of programs, by their key
         public List<string> Muted = new List<string>();      // programs that do not call for attention
         public List<string> TrayCalls = new List<string>(); // names of those that blink beside the clock: their buttons do not count
         public Dictionary<string, string> Alerted = new Dictionary<string, string>(); // those that have called so far, with their names
+        public int Side;                                     // edge of the screen: 0 left, 1 right, 2 top, 3 bottom
+        public int IsleWidth, IsleHeight;                    // the island, 0: the usual size
+        public int FlatLook, FlatWidth, FlatHeight;          // at the top or bottom: 0 cards, 1 island, 2 drawer; no size: the usual one
+        public bool IsleClick;                               // the island opens its parts only with a click, not when the mouse rests on them
+        public int IsleWins, ListWins = 2;                   // how open windows are shown in the island and elsewhere: 0 tiles, 1 icons, 2 groups
+        public List<string> TileOrder = new List<string>();  // programs keep their places there
+        public double SideAt = 0.5;                          // and where along it: 0 one end, 1 the other
         public int StashWidth = 372;
+        public bool ClipOn, NoClipPics; public int ClipMax = 100; // what is copied anywhere is kept as small tags in the stash
         public bool QuickClose;                              // goes away with the click, not only when the mouse leaves
         public Dictionary<string, int> AppKinds = new Dictionary<string, int>(); // programs the user has put elsewhere in the launcher
         public string StashDir; public int StashDays;        // where the stash keeps its files (null: in the data folder) and for how long (0: for ever)
@@ -53,6 +61,13 @@ namespace EdgeDock
         public int AppMods = 1, AppKey = 0x51;               // Alt + Q opens the launcher
         public List<AppUse> Uses = new List<AppUse>();       // what was opened from it
         public int HotMods = 1, HotKey = 0xC0;               // Alt + ~; 1 Alt, 2 Ctrl, 4 Shift, 8 Win
+        public List<Team> Teams = new List<Team>();          // programs whose windows are leafed through like tabs
+        public int TeamCall, TeamMods, TeamKey;              // what shows them beside the mouse: 0 Alt twice, 1 Ctrl twice, 2 nothing, 3 the key set here
+        public bool StripFree, StripRight; public double StripX, StripY, StripMore; // carried away from its usual place: from which side of the window, how far, how far down its height, and beyond that
+        public bool Light; public Team LightTeam;            // only a strip of icons instead of the panel
+        public double LightX = -1, LightY; public string LightScreen; // where it stands: 0 one side of the screen, 1 the other; below 0: the usual place
+        public bool NoStrip;                                 // no icons beside the window of a team
+        public int NextMods = 3, NextKey = 0x27, PrevMods = 3, PrevKey = 0x25; // Ctrl + Alt + right and left
         public int TaskbarState = 2;                         // taskbar setting to return to
         public int ShowDelay = 0, HideDelay = 350, Rows = 3, Motion = 0, Pace = 1;
         public Dictionary<string, long> Dismissed = new Dictionary<string, long>(); // notes taken off the list, with the date they had
@@ -61,6 +76,7 @@ namespace EdgeDock
         public List<OwnGroup> Groups = new List<OwnGroup>();
         public Dictionary<string, List<string>> Orders = new Dictionary<string, List<string>>(); // hand-arranged rows per section
         public List<string> SectionOrder = new List<string>();
+        public Dictionary<string, string> Plugins = new Dictionary<string, string>(); // switched on, with the sum of the files that were agreed to
         public List<string> Hidden = new List<string>();     // parts switched off in the settings
         public List<string> Collapsed = new List<string>();  // folded sections, by title
     }

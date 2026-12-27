@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -61,9 +61,12 @@ namespace EdgeDock
             e.MouseLeftButtonUp += (s, x) => { if (!down) return; down = false; x.Handled = true; a(); };
         }
 
+        public static int Over; // the panel lies along the bottom (-1) or the top (1): previews go above or below it
+        public static bool Flip; // the panel is at the right: what opens beside it goes to the left
         public static void Tip(FrameworkElement e, string text, PlacementMode place)
         {
-            var t = new ToolTip { Placement = place, HasDropShadow = false, HorizontalOffset = place == PlacementMode.Right ? 8 : 0 };
+            if (place == PlacementMode.Right && Flip) place = PlacementMode.Left;
+            var t = new ToolTip { Placement = place, HasDropShadow = false, HorizontalOffset = place == PlacementMode.Right ? 8 : place == PlacementMode.Left ? -8 : 0 };
             var f = new FrameworkElementFactory(typeof(Border));
             f.SetValue(Border.BackgroundProperty, Theme.Tip);
             f.SetValue(Border.CornerRadiusProperty, new CornerRadius(10));

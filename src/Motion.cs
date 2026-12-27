@@ -280,8 +280,16 @@ namespace EdgeDock
 
         // The real window stands in its place from the start, all but unseen, and takes clicks; what comes and goes is its picture.
         Flight ride, leaving;
-        Flight.Pose Outside { get { return new Flight.Pose((Look == Slides || Look == Springs ? Away : 0) * K, (Look == Rises ? 36 : 0) * K, Look == Grows ? 0.92 : 1, 0); } }
-        int Wall { get { return screenOnLeft ? area.Left : int.MinValue; } }
+        Flight.Pose Outside
+        {
+            get
+            {
+                bool slides = Look == Slides || Look == Springs; double x = slides && !Flat ? -Dir * (PanelW + 40) : 0;
+                double y = slides && Flat ? (Side == AtTop ? -1 : 1) * (panel.Height + 40 + (flyShown ? flyout.Height + Gap : 0)) : Look == Rises ? 36 : 0;
+                return new Flight.Pose(x * K, y * K, Look == Grows ? 0.92 : 1, 0);
+            }
+        }
+        int Wall { get { return screenBeside ? area.Left : int.MinValue; } }
         int[] Whole(out int x, out int y, out int w, out int h)
         {
             var all = flyHost.Children.Cast<UIElement>().Concat(((Panel)Content).Children.Cast<UIElement>().Where(e => e != flyHost));
@@ -338,7 +346,7 @@ namespace EdgeDock
             if (shown || IsVisible) return;
             try
             {
-                area = WF.Screen.PrimaryScreen.WorkingArea; panel.Height = flyout.Height = PanelHeight(area);
+                area = WF.Screen.PrimaryScreen.WorkingArea; Sizes(area);
                 Screens.Fit(this, hwnd, scale); Height = area.Height / scale;
                 ((UIElement)Content).Opacity = 0; Native.SetWindowPos(hwnd, IntPtr.Zero, -30000, area.Top, 0, 0, 0x15);
                 RebuildRail(); Tick(); Show(); warmed = true; ShowSettings();
@@ -357,7 +365,7 @@ namespace EdgeDock
             if (!flyShown || !Moves) return;
             Land();
             int x, y, w, h; var pic = Picture(new UIElement[] { flyShadow, flyout }, out x, out y, out w, out h);
-            var f = pic == null ? null : new Flight(pic, x, y, w, h, hwnd, false, Home, Off(-24, 0, 0.95), Off1, Dim, null, int.MinValue, null, true) { Sole = true }; // goes while the next one is made ready
+            var f = pic == null ? null : new Flight(pic, x, y, w, h, hwnd, false, Home, Aside(-24, 0.95), Off1, Dim, null, int.MinValue, null, true) { Sole = true }; // goes while the next one is made ready
             var frame = flyout.Child as Border; Turn(true, frame == null ? null : frame.Child as Panel);
             if (f != null) f.Begin(true); DrawNow();
         }
@@ -369,7 +377,7 @@ namespace EdgeDock
         string FlyKind()
         {
             if (settingsOpen) return "settings|" + settingsPage;
-            if (stashOpen) return "stash|" + StashStore.Chats.IndexOf(StashStore.Chat);
+            if (stashOpen) return "stash|" + (clipOpen ? -1 : StashStore.Chats.IndexOf(StashStore.Chat));
             if (centerOpen) return "center|" + centerPage; if (launchOpen) return "launch|"; if (skinFor != null) return "skin|";
             return flyItem == null ? null : "fly" + Store.C.Shelf.IndexOf(flyItem) + "|" + (flyDir ?? flyItem.Path);
         }
@@ -379,7 +387,7 @@ namespace EdgeDock
         {
             string was = flyKind; flyKind = FlyKind();
             if (!Moves || !shown || coming || still) return; // while the panel slides out, the page is simply part of it
-            if (opening) { Enter(new UIElement[] { flyShadow, flyout }, box, -44, 0, false); return; }
+            if (opening) { Enter(new UIElement[] { flyShadow, flyout }, box, Flat ? 0 : -44 * Dir, Flat ? (Side == AtTop ? -44 : 44) : 0, false); return; }
             if (was == flyKind || was == null || flyKind == null) return;
             string[] a = was.Split('|'), b = flyKind.Split('|');
             if (a[0] != b[0]) { Enter(Inside(box, false), null, 0, 18, true); return; }
@@ -401,7 +409,7 @@ namespace EdgeDock
             var from = flight != null && flying != null && flying.Contains(flyout) ? flight.Now : Home; // still coming in: turns round where it is
             Land();
             int x, y, w, h; var pic = Picture(new UIElement[] { flyShadow, flyout }, out x, out y, out w, out h);
-            var f = pic == null ? null : new Flight(pic, x, y, w, h, hwnd, false, from, Off(-24, 0, 0.95), Off1, Dim, null, int.MinValue, null, true) { Sole = true };
+            var f = pic == null ? null : new Flight(pic, x, y, w, h, hwnd, false, from, Aside(-24, 0.95), Off1, Dim, null, int.MinValue, null, true) { Sole = true };
             if (f != null) f.Begin(true, false); // first: for a moment both is hardly seen, neither would be
             Gone(); DrawNow(); if (f != null) f.Fly(); // fading starts when nothing is behind it any more
         }
@@ -416,7 +424,7 @@ namespace EdgeDock
             var before = Places(main);
             change();
             if (gridCard.Parent != main) return; // built anew altogether
-            main.UpdateLayout();
+            main.UpdateLayout(); if (Flat) sections.UpdateLayout();
             foreach (var n in Places(main))
             {
                 double was; double dy = before.TryGetValue(n.Key, out was) ? was - n.Value.Item1 : 0; bool fresh = !before.ContainsKey(n.Key);

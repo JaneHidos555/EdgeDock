@@ -148,9 +148,9 @@ namespace EdgeDock
 
         FrameworkElement StashIcon()
         {
-            var face = new Image { Width = 40, Height = 40, Source = StashArt };
+            var face = new Image { Width = Lies ? 32 : 40, Height = Lies ? 32 : 40, Source = StashArt };
             var b = Ui.Hoverable(face, 12);
-            b.Width = b.Height = 50; b.Margin = new Thickness(0, 10, 0, 2); b.AllowDrop = true;
+            b.Width = b.Height = Lies ? 44 : 50; b.Margin = new Thickness(0, 10, 0, 2); b.AllowDrop = true;
             Ui.Tip(b, "暂存：文字、图片、文件先放这里", PlacementMode.Right);
             Ui.Click(b, ToggleStash);
             b.DragOver += (s, e) => { e.Effects = StashEffect(e); if (e.Effects != DragDropEffects.None) b.Background = Theme.Active; e.Handled = true; };
@@ -198,7 +198,7 @@ namespace EdgeDock
                     StashStore.Add(new StashItem { File = file }, to);
                 }
                 if (!stashOpen) return;
-                if (to == StashStore.Chat) Latest(); else Stay();
+                if (to == StashStore.Chat) { clipOpen = false; Latest(); } else Stay();
                 ShowStash();
                 if (to != StashStore.Chat) Toast("已存到「" + to.Name + "」");
             }
@@ -293,12 +293,14 @@ namespace EdgeDock
             var head = new DockPanel { Margin = new Thickness(18, 14, 12, 8) };
             var tools = new StackPanel { Orientation = Orientation.Horizontal };
             DockPanel.SetDock(tools, Dock.Right);
-            if (StashStore.Items.Count > 0) tools.Children.Add(Ui.Button("\uE74D", "清空这个对话", ClearStash));
-            tools.Children.Add(Ui.Button("\uE713", "占用、清理和存放位置", () => { settingsPage = 5; settingsScroll = 0; ShowSettings(); }));
+            if (clipOpen) { if (ClipStore.Items.Any(i => !i.Pin)) tools.Children.Add(Ui.Button("\uE74D", "清空剪贴板记录", ClearClips)); }
+            else if (StashStore.Items.Count > 0) tools.Children.Add(Ui.Button("\uE74D", "清空这个对话", ClearStash));
+            tools.Children.Add(Ui.Button("\uE713", "占用、清理和存放位置", () => { settingsPage = StashAt; settingsScroll = 0; ShowSettings(); }));
             var pin = Ui.Button(stashPinned ? "\uE77A" : "\uE718", stashPinned ? "取消固定" : "固定暂存：鼠标移开后只留下它", PinStash);
             if (stashPinned) pin.Background = Theme.Active;
             tools.Children.Add(pin); tools.Children.Add(Ui.Button("\uE711", "关闭", CloseFlyout, 30, 12));
             head.Children.Add(tools); head.Children.Add(Ui.Text("暂存", 15, Theme.Text, true));
+            if (clipOpen) { ShowClips(head); return; }
 
             var list = new StackPanel { UseLayoutRounding = true, Margin = new Thickness(14, 0, 36, 4), VerticalAlignment = VerticalAlignment.Bottom };
             stashCards.Clear(); cardAt = null;
@@ -320,11 +322,7 @@ namespace EdgeDock
             signRow = new Decorator { Child = SignFilter() }; DockPanel.SetDock(signRow, Dock.Top); box.Children.Add(signRow);
             var write = StashWrite(); DockPanel.SetDock(write, Dock.Bottom); box.Children.Add(write);
             stashScroll = Scroll(list, true);
-            stashToast = new Border
-            {
-                Background = Theme.Tip, CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 6, 14, 7), BorderBrush = Theme.Hover, BorderThickness = new Thickness(1), IsHitTestVisible = false,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 10), Visibility = Visibility.Collapsed, Child = Ui.Text("", 12.5, Theme.Text)
-            };
+            stashToast = StashNote();
             var middle = new Grid { ClipToBounds = true };
             middle.Children.Add(stashScroll); BuildTimeline(middle, items); middle.Children.Add(stashToast);
             box.Children.Add(middle);
@@ -350,6 +348,15 @@ namespace EdgeDock
             OpenFlyout(box, opening);
         }
 
+        static Border StashNote()
+        {
+            return new Border
+            {
+                Background = Theme.Tip, CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 6, 14, 7), BorderBrush = Theme.Hover, BorderThickness = new Thickness(1), IsHitTestVisible = false,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 10), Visibility = Visibility.Collapsed, Child = Ui.Text("", 12.5, Theme.Text)
+            };
+        }
+
         static FrameworkElement StashMore(string text, Action a)
         {
             var b = Ui.Hoverable(Ui.Text(text, 12, Theme.Sub), 8);
@@ -363,10 +370,10 @@ namespace EdgeDock
         FrameworkElement StashChats()
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal };
-            FrameworkElement current = null;
+            FrameworkElement current = null; var clips = ClipChip(); if (clipOpen) current = clips; row.Children.Add(clips);
             foreach (var x in StashStore.Chats)
             {
-                var c = x; bool on = c == StashStore.Chat;
+                var c = x; bool on = c == StashStore.Chat && !clipOpen;
                 var name = Ui.Text(c.Name, 12.5, on ? Theme.Text : Theme.Sub, on); name.MaxWidth = 130;
                 var b = Ui.Hoverable(name, 9, on ? Theme.Active : Theme.Card);
                 b.Padding = new Thickness(11, 5, 11, 6); b.Margin = new Thickness(0, 0, 6, 0); b.AllowDrop = true;
@@ -375,7 +382,7 @@ namespace EdgeDock
                 Ui.Click(b, () => OpenChat(c));
                 b.DragOver += (s, e) =>
                 {
-                    e.Effects = dragItem is StashItem ? (c == StashStore.Chat ? DragDropEffects.None : DragDropEffects.Copy) : StashEffect(e);
+                    e.Effects = dragItem is StashItem ? (on ? DragDropEffects.None : DragDropEffects.Copy) : StashEffect(e);
                     if (e.Effects != DragDropEffects.None && !on) b.Background = Theme.Hover;
                     e.Handled = true;
                 };
@@ -384,7 +391,7 @@ namespace EdgeDock
                 {
                     e.Handled = true;
                     var own = dragItem as StashItem;
-                    if (own == null) StashDrop(e, c); else if (c != StashStore.Chat) MoveStash(own, c);
+                    if (own == null) StashDrop(e, c); else if (!on) MoveStash(own, c);
                 };
                 var m = Menu();
                 m.Items.Add(Ui.Item("重命名…", () => Held(() =>
@@ -405,7 +412,7 @@ namespace EdgeDock
             {
                 var r = Ui.Ask("新建对话", new[] { "名称" }, new[] { "对话 " + (StashStore.Chats.Count + 1) });
                 if (r == null || r[0].Length == 0) return;
-                StashStore.AddChat(r[0]); Latest(); ShowStash();
+                StashStore.AddChat(r[0]); clipOpen = false; Latest(); ShowStash();
             }), 28, 12);
             var dock = new DockPanel { Margin = new Thickness(14, 0, 12, 8) };
             DockPanel.SetDock(add, Dock.Right); dock.Children.Add(add);
@@ -418,12 +425,13 @@ namespace EdgeDock
 
         void OpenChat(StashChat c)
         {
-            if (c == StashStore.Chat) return;
-            StashStore.Book.Current = c.Id; StashStore.Save(); stashOnly = null; Latest(); ShowStash();
+            if (c == StashStore.Chat && !clipOpen) return;
+            clipOpen = false; StashStore.Book.Current = c.Id; StashStore.Save(); stashOnly = null; Latest(); ShowStash();
         }
 
         void MoveStash(StashItem i, StashChat to)
         {
+            if (i is ClipFace) { KeepClip((ClipFace)i, to); return; }
             StashStore.Move(i, to); Stay();
             Dispatcher.BeginInvoke(new Action(() => { ShowStash(); Toast("已移到「" + to.Name + "」"); }));
         }

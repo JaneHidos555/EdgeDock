@@ -1,0 +1,316 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace EdgeDock
+{
+    // At the top and at the bottom the panel has one of three looks. Cards: a board of them. Island: a small bar that grows on the
+    // spot into what is clicked. Drawer: the panel from the side, low and wide. Pages open above it, or below it at the top.
+    // The window is as wide as the screen there, so that a panel that grows does not have to move it.
+    public partial class PanelWindow
+    {
+        public static readonly string[] FlatNames = { "卡片", "小岛", "抽屉" };
+        static int FlatLook { get { return Store.C.FlatLook < 0 || Store.C.FlatLook > 2 ? 0 : Store.C.FlatLook; } }
+        static bool Board { get { return Flat && FlatLook == 0; } }
+        static bool Isle { get { return Flat && FlatLook == 1; } }
+        static bool Drawer { get { return Flat && FlatLook == 2; } }
+        static bool Lies { get { return Flat && FlatLook != 2; } } // the shelf runs sideways
+
+        public static int MinFlat { get { return FlatLook == 0 ? 660 : 600; } }
+        public const int MaxFlat = 1500, MinLow = 216, MaxLow = 640;
+        const double PageLeast = 420, TimeW = 178, ShelfH = 50, BarH = 48, MostTall = 292, SmallPage = 380, LargePage = 560;
+        public const int MinIsle = 430, MaxIsle = 1000, IsleLow = 150, IsleTop = 600;
+        static double IsleW { get { return Math.Max(MinIsle, Math.Min(MaxIsle, Store.C.IsleWidth)); } }
+        static double RailItem { get { double w = IsleW - 26 - 12; return Math.Floor(w / Math.Max(5, Math.Floor(w / 84))); } }
+        static int FlatWDefault { get { return FlatLook == 2 ? 640 : 780; } }
+        static int FlatHDefault { get { return MinLow; } } // grows with the rows of icons, up to MostTall
+        static int FlatW { get { return Math.Max(MinFlat, Math.Min(MaxFlat, Store.C.FlatWidth > 0 ? Store.C.FlatWidth : FlatWDefault)); } }
+        static int FlatH { get { return Math.Max(MinLow, Math.Min(MaxLow, Store.C.FlatHeight > 0 ? Store.C.FlatHeight : FlatHDefault)); } }
+
+        Grid isleBodies; readonly List<FrameworkElement> lowGrips = new List<FrameworkElement>(); string isle = ""; double barLong = 330, isleTall, flatNeed; Border flatApps; FrameworkElement flatHead; FrameworkElement isleBar; readonly Dictionary<string, FrameworkElement> isles = new Dictionary<string, FrameworkElement>();
+        readonly Dictionary<string, Border> isleTabs = new Dictionary<string, Border>();
+
+        double Wide(System.Drawing.Rectangle wa) { return Math.Min(Isle ? Math.Max(barLong, IsleW) : FlatW, Math.Floor(wa.Width / K - 2 * Gap)); }
+        double FlatAt { get { return Gap + Math.Round(Math.Max(0, Here0.Width / K - 2 * Gap - PanelW) * At); } }
+        System.Drawing.Rectangle Here0 { get { return area.Width > 0 ? area : System.Windows.Forms.Screen.PrimaryScreen.WorkingArea; } }
+
+        // On a low screen the panel gives way, so that a page still has room to be read.
+        double Low(System.Drawing.Rectangle wa)
+        {
+            double room = wa.Height / K - 3 * Gap - PageLeast;
+            return Isle ? BarH + 2 + (isle == "" ? 0 : Store.C.IsleHeight > 0 ? Math.Min(Math.Max(IsleLow, Store.C.IsleHeight), Math.Max(IsleLow, room - BarH)) : Math.Min(isleTall, Math.Max(150, Math.Min(270, room - BarH)))) : Math.Max(MinLow, Math.Min(Store.C.FlatHeight > 0 ? FlatH : Math.Max(FlatH, Math.Min(flatNeed, MostTall)), room)); // no row of icons is cut in half
+        }
+        double PanelTall(System.Drawing.Rectangle wa) { return Flat ? Low(wa) : PanelHeight(wa); }
+        double PageTall(System.Drawing.Rectangle wa) { return Flat ? Math.Min(settingsOpen || centerOpen || launchOpen ? LargePage : SmallPage, wa.Height / K - 3 * Gap - Low(wa)) : PanelHeight(wa); }
+        double ListW { get { return Math.Max(232, Math.Round(PanelW * (Drawer ? 0.38 : 0.3))); } }
+        double AppsW { get { return Isle ? IsleW - 26 : Drawer ? PanelW - 2 - RailW - 26 - ListW - 10 : PanelW - 2 - 20 - TimeW - ListW - 20; } }
+
+        void Sizes(System.Drawing.Rectangle wa)
+        {
+            panel.Height = PanelTall(wa); flyout.Height = PageTall(wa);
+            if (Flat) { panel.Width = PanelW; panelShadow.Width = PanelW + 48; if (flatApps != null && flatApps.Width != AppsW) { flatApps.Width = AppsW; FitTiles(); }
+                if (Isle && isleBodies != null) { isleBodies.Width = IsleW - 26; var w = rail as WrapPanel; if (w != null) w.ItemWidth = RailItem; } }
+            foreach (var g in lowGrips) g.Visibility = Isle && isle == "" ? Visibility.Collapsed : Visibility.Visible; // the bar alone is as high as it is
+            Settle();
+        }
+
+        // How far the page is from the edge of the screen.
+        double PageIn { get { return !Flat ? 0 : alone ? Gap : 2 * Gap + panel.Height; } }
+        Thickness PageFrom(double x, double more = 0) { return !Flat ? From(x, more) : Side == AtTop ? new Thickness(x, PageIn - more, 0, 0) : new Thickness(x, 0, 0, PageIn - more); }
+        double FlatPageAt
+        {
+            get
+            {
+                // Over the panel if that is the smaller one, otherwise at the end where it was asked for.
+                double free = PanelW - FlyW, x = FlatAt + free * (free < 0 ? 0.5 : stashOpen || launchOpen || centerOpen ? 0 : 0.5);
+                return Math.Max(Gap, Math.Min(Math.Round(x), Here0.Width / K - Gap - FlyW));
+            }
+        }
+        // Away from the panel, or for less than nothing towards it.
+        Flight.Pose Aside(double d, double size) { return Flat ? Off(0, Side == AtTop ? d : -d, size) : Off(d * Dir, 0, size); }
+
+        static readonly PlacementMode[] Beyond = { PlacementMode.Right, PlacementMode.Left, PlacementMode.Bottom, PlacementMode.Top };
+        static void Lift(DependencyObject e)
+        {
+            var f = e as FrameworkElement; var t = f == null ? null : f.ToolTip as ToolTip;
+            if (t != null) { t.Placement = Beyond[Side]; t.HorizontalOffset = 0; }
+            foreach (var c in LogicalTreeHelper.GetChildren(e).OfType<DependencyObject>()) Lift(c);
+        }
+
+        // What goes on below or above fades out instead of being cut through.
+        static FrameworkElement Fade(FrameworkElement e)
+        {
+            var v = e as ScrollViewer; if (v == null) return e; int was = 0; double tall = 0;
+            v.ScrollChanged += (s, a) =>
+            {
+                double h = v.ViewportHeight; int now = (v.VerticalOffset > 1 ? 1 : 0) + (v.ScrollableHeight - v.VerticalOffset > 1 ? 2 : 0); if (h < 60) now = 0;
+                if (now == was && (now == 0 || h == tall)) return; was = now; tall = h;
+                if (now == 0) { v.OpacityMask = null; return; }
+                double part = Math.Min(0.3, 26 / h); var m = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+                m.GradientStops.Add(new GradientStop((now & 1) != 0 ? Colors.Transparent : Colors.Black, 0)); m.GradientStops.Add(new GradientStop(Colors.Black, part));
+                m.GradientStops.Add(new GradientStop(Colors.Black, 1 - part)); m.GradientStops.Add(new GradientStop((now & 2) != 0 ? Colors.Transparent : Colors.Black, 1)); m.Freeze(); v.OpacityMask = m;
+            };
+            return v;
+        }
+
+        // The shelf runs sideways here, and the wheel moves it.
+        ScrollViewer Sideways(UIElement c)
+        {
+            if (Zoom != 1) c.CacheMode = new BitmapCache { RenderAtScale = K, SnapsToDevicePixels = true };
+            var v = new ScrollViewer { Content = c, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false };
+            v.PreviewMouseWheel += (s, e) => { e.Handled = true; v.ScrollToHorizontalOffset(v.HorizontalOffset - e.Delta * 0.6); };
+            return v;
+        }
+
+        static Border Sheet(UIElement c) { return new Border { Child = c, Background = Theme.Card, BorderBrush = Theme.Stroke, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16) }; }
+        static StackPanel Line2(params FrameworkElement[] all)
+        {
+            var p = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            foreach (var x in all) if (x != null) { x.Margin = new Thickness(); x.VerticalAlignment = VerticalAlignment.Center; p.Children.Add(x); }
+            return p;
+        }
+
+        FrameworkElement Lying(Border shelf, FrameworkElement clock, FrameworkElement stash, FrameworkElement find, StackPanel foot, FrameworkElement tray)
+        {
+            var hidden = Store.C.Hidden; bool top = Side == AtTop; double r = Math.Max(0, Store.C.Radius - 1);
+            var old = foot.Children.Cast<FrameworkElement>().ToList(); foot.Children.Clear();
+            var meter = old[0]; var gear = old.Last(); var bar = old.First(b => (b.Tag as string) == "taskbar");
+            var center = hidden.Contains("clock") && !hidden.Contains("center") ? Ui.Button("\uE9E9", "控制中心", ToggleCenter, 40, 16) : null;
+            var spaces = hidden.Contains("spaces") ? null : Ui.Button("\uE737", "工作区：保存一组窗口，一键恢复", ToggleSpaces, 40, 16);
+            var plus = Ui.Button("\uE710", "添加到文件架", AddMenu, 40, 16);
+            mediaCard.Margin = new Thickness(0, 0, 0, 4); tray.Margin = new Thickness(0, 2, 0, 0); mediaCard.Background = trayCard.Background = Brushes.Transparent; mediaCard.BorderThickness = trayCard.BorderThickness = new Thickness(); trayCard.Margin = new Thickness();
+
+            // The programs fill their column; what plays is above them and the icons of the taskbar below.
+            grid.HorizontalAlignment = HorizontalAlignment.Center;
+            gridCard.Child = null; gridCard.Child = new Whole { Step = 47, Child = Scroll(grid) }; gridCard.Background = Brushes.Transparent; gridCard.BorderThickness = new Thickness();
+            Func<FrameworkElement> apps = () =>
+            {
+                var d = new DockPanel { Margin = new Thickness(8, 6, 8, 6) }; DockPanel.SetDock(mediaCard, Dock.Top); DockPanel.SetDock(tray, Dock.Bottom);
+                d.Children.Add(mediaCard); d.Children.Add(tray); d.Children.Add(gridCard); flatApps = Sheet(d); flatApps.Width = AppsW; return flatApps;
+            };
+
+            if (Drawer)
+            {
+                // Only folders at the side, everything to press in one line at the top.
+                var side = (DockPanel)shelf.Child; side.Children.Clear(); rail.Margin = new Thickness(0, 8, 0, 8); side.Children.Add(Fade(Scroll(rail)));
+                clock.Margin = new Thickness(0, 0, 0, 8); clock.HorizontalAlignment = HorizontalAlignment.Left;
+                var head = new DockPanel(); var more = Line2(stash, find, meter, center, plus, spaces, bar, pinMark, gear); more.Margin = new Thickness(0, 0, 0, 8); DockPanel.SetDock(more, Dock.Right); head.Children.Add(more); head.Children.Add(clock); flatHead = head;
+                var main = new DockPanel { Margin = new Thickness(14, 10, 12, 12) }; DockPanel.SetDock(head, Dock.Top); main.Children.Add(head);
+                var a = apps(); a.Margin = new Thickness(0, 0, 10, 0); DockPanel.SetDock(a, Dock.Left); main.Children.Add(a); var list = Sheet(BuildSections()); list.Padding = new Thickness(7, 6, 7, 6); main.Children.Add(list);
+                var all = new DockPanel(); DockPanel.SetDock(shelf, Dock.Left); all.Children.Add(shelf); all.Children.Add(main); return all;
+            }
+
+            rail.VerticalAlignment = VerticalAlignment.Center; rail.Margin = new Thickness();
+            shelf.Width = double.NaN; shelf.Child = null;
+            if (Board)
+            {
+                shelf.Height = ShelfH; shelf.Background = Theme.Card; shelf.BorderBrush = Theme.Stroke; shelf.BorderThickness = new Thickness(1); shelf.CornerRadius = new CornerRadius(16);
+                var row = new DockPanel { Margin = new Thickness(6, 0, 6, 0) }; var more = Line2(meter, plus, spaces, bar); DockPanel.SetDock(more, Dock.Right); row.Children.Add(more); row.Children.Add(Sideways(rail)); shelf.Child = row; Lift(shelf);
+                var left = new DockPanel { Width = TimeW, Margin = new Thickness(0, 0, 10, 0) };
+                var keys = Sheet(Line2(stash, find, center, gear, pinMark)); keys.Height = 48; DockPanel.SetDock(keys, Dock.Bottom); left.Children.Add(keys);
+                clock.Margin = new Thickness(); clock.VerticalAlignment = VerticalAlignment.Stretch; ((FrameworkElement)((Border)clock).Child).VerticalAlignment = VerticalAlignment.Center;
+                flatHead = clock; var face = Sheet(clock); face.Padding = new Thickness(5); face.Margin = new Thickness(0, 0, 0, 8); face.Visibility = clock.Visibility; left.Children.Add(face);
+                if (hidden.Contains("clock")) left.LastChildFill = false;
+                var main = new DockPanel(); DockPanel.SetDock(left, Dock.Left); main.Children.Add(left);
+                var a = apps(); a.Margin = new Thickness(0, 0, 10, 0); DockPanel.SetDock(a, Dock.Left); main.Children.Add(a); var list = Sheet(BuildSections()); list.Padding = new Thickness(7, 6, 7, 6); main.Children.Add(list);
+                var all = new DockPanel { Margin = new Thickness(10) }; DockPanel.SetDock(shelf, top ? Dock.Top : Dock.Bottom); shelf.Margin = top ? new Thickness(0, 0, 0, 8) : new Thickness(0, 8, 0, 0);
+                all.Children.Add(shelf); all.Children.Add(main); return all;
+            }
+
+            // The island.
+            isles.Clear(); isleTabs.Clear();
+            clock.Margin = new Thickness(6, 0, 0, 0); clock.VerticalAlignment = VerticalAlignment.Center;
+            var tabs = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            foreach (var x in new[] { stash, find }) { x.Margin = new Thickness(1, 0, 1, 0); tabs.Children.Add(x); }
+            foreach (var x in new[] { "apps|\uE71D|应用", "wins|\uE7C4|窗口", "files|\uE8B7|文件架" }) { var q = x.Split('|'); tabs.Children.Add(IsleTab(q[0], q[1], q[2])); }
+            var ends = Line2(pinMark, center, gear); ends.Margin = new Thickness(0, 0, 8, 0);
+            var strip = new DockPanel { Height = BarH }; DockPanel.SetDock(clock, Dock.Left); DockPanel.SetDock(ends, Dock.Right); strip.Children.Add(clock); strip.Children.Add(ends); strip.Children.Add(tabs); isleBar = strip; Lift(strip);
+            // The shelf in rows of five, and below it one line from edge to edge.
+            shelf.Background = Brushes.Transparent; var files = new DockPanel(); var folders = Sheet(Scroll(rail)); folders.Padding = new Thickness(5, 6, 5, 4);
+            var tools = new DockPanel { Margin = new Thickness(8, 0, 6, 0) }; var keys2 = Line2(plus, spaces, bar); DockPanel.SetDock(keys2, meter.Visibility == Visibility.Visible ? Dock.Right : Dock.Top); tools.Children.Add(keys2);
+            if (meter.Visibility == Visibility.Visible) { meter.Margin = new Thickness(); meter.HorizontalAlignment = HorizontalAlignment.Left; meter.VerticalAlignment = VerticalAlignment.Center; tools.Children.Add(meter); }
+            var line = Sheet(tools); line.Height = 42; line.Margin = new Thickness(0, 6, 0, 0); DockPanel.SetDock(line, Dock.Bottom); files.Children.Add(line); files.Children.Add(folders); shelf.Child = files;
+            isles["apps"] = apps(); isles["wins"] = BuildSections(); isles["files"] = shelf;
+            var bodies = isleBodies = new Grid { Width = IsleW - 26, HorizontalAlignment = HorizontalAlignment.Center, Margin = top ? new Thickness(0, 0, 0, 10) : new Thickness(0, 10, 0, 0) };
+            foreach (var x in isles) { x.Value.Visibility = x.Key == isle ? Visibility.Visible : Visibility.Collapsed; bodies.Children.Add(x.Value); }
+            var whole = new DockPanel { ClipToBounds = true }; DockPanel.SetDock(strip, top ? Dock.Top : Dock.Bottom); whole.Children.Add(strip); whole.Children.Add(bodies);
+            return whole;
+        }
+
+        // ---------- the island ----------
+
+        Border IsleTab(string id, string glyph, string name)
+        {
+            var p = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center }; bool on = isle == id;
+            p.Children.Add(Ui.Glyph(glyph, 17, on ? Theme.Accent : Theme.Text)); var t = Ui.Text(name, 13, Theme.Accent, true); t.Margin = new Thickness(7, 0, 0, 0); if (on) p.Children.Add(t);
+            var b = Ui.Hoverable(p, 14, on ? Theme.Active : null); b.Height = 36; b.MinWidth = 38; b.Margin = new Thickness(1, 0, 1, 0); if (on) b.Padding = new Thickness(11, 0, 12, 0);
+            if (!on) { Ui.Tip(b, name, PlacementMode.Top); Lift(b); }
+            // Resting on it is enough. A click that comes right after that was meant to open it as well.
+            Ui.Click(b, () => { if (isle == id && (DateTime.UtcNow - isleHovered).TotalMilliseconds < 700) return; bool shut = isle == id; ShowIsle(shut ? "" : id); isleShut = shut ? id : null; });
+            b.MouseEnter += (s, e) => Rest(b, id); b.MouseLeave += (s, e) => { if (b.Parent != null) isleShut = null; }; // not when it is only drawn anew
+            b.AllowDrop = true; b.DragOver += (s, e) => Spring("isle:" + id, () => { if (isle != id) ShowIsle(id); }); b.DragLeave += (s, e) => Spring(null, null); // something dragged can be taken along
+            b.Tag = id + "|" + glyph + "|" + name; isleTabs[id] = b; return b;
+        }
+
+        string isleShut; DateTime isleHovered; System.Windows.Threading.DispatcherTimer isleRest; // isleShut: closed by a click, stays so until the mouse has left
+        void Rest(Border b, string id)
+        {
+            if (isleRest != null) isleRest.Stop();
+            if (Store.C.IsleClick || isle == id || isleShut == id) return;
+            var since = DateTime.UtcNow; var t = isleRest = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(30) };
+            t.Tick += (s, e) =>
+            {
+                if (!b.IsMouseOver || b.Parent == null || isle == id || isleShut == id || !shown || Mouse.LeftButton == MouseButtonState.Pressed) { t.Stop(); return; }
+                // A page that is open is not taken away by just passing by, and settings or a search not at all.
+                if (moving || (DateTime.UtcNow - since).TotalMilliseconds < (flyShown ? 380 : 130)) return;
+                t.Stop(); if (flyShown && (settingsOpen || launchOpen || stashPinned)) return;
+                isleHovered = DateTime.UtcNow; ShowIsle(id);
+            };
+            t.Start();
+        }
+
+        void ShowIsle(string id)
+        {
+            if (!Isle || isle == id) return;
+            if (flyShown) CloseFlyout();
+            isle = id; tileApp = null;
+            Swell(() =>
+            {
+                if (Tiled) DrawTiles();
+                foreach (var x in isles) x.Value.Visibility = x.Key == isle ? Visibility.Visible : Visibility.Collapsed;
+                var row = (StackPanel)isleTabs["apps"].Parent;
+                foreach (var x in isleTabs.Values.ToList()) { int n = row.Children.IndexOf(x); var q = ((string)x.Tag).Split('|'); row.Children.RemoveAt(n); row.Children.Insert(n, IsleTab(q[0], q[1], q[2])); }
+                Refit(); Sizes(Here0);
+            });
+            if (Moves && shown && !moving && isle != "") Arrive(isles[isle], Side == AtTop ? -14 : 14, true, 260);
+        }
+
+        // Makes a change and lets the panel grow or shrink to the new size.
+        void Swell(Action change)
+        {
+            double w = panel.ActualWidth, h = panel.ActualHeight; var at = panel.Margin; var under = panelShadow.Margin; change();
+            if (!Isle) return;
+            if (!Moves || !shown || moving || w < 1) { Glaze(); return; }
+            // It grows from its place; the content comes a little later.
+            var time = TimeSpan.FromMilliseconds(Ms(300)); var ease = new System.Windows.Media.Animation.QuinticEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut };
+            Action<FrameworkElement, DependencyProperty, double, double> run = (e, p, a, b) => e.BeginAnimation(p, new System.Windows.Media.Animation.DoubleAnimation(a, b, time) { EasingFunction = ease, FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop });
+            Action<FrameworkElement, Thickness, Thickness> slide = (e, a, b) => e.BeginAnimation(MarginProperty, new System.Windows.Media.Animation.ThicknessAnimation(a, b, time) { EasingFunction = ease, FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop });
+            var tall = new System.Windows.Media.Animation.DoubleAnimation(h, panel.Height, time) { EasingFunction = ease, FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop }; string now = isle;
+            tall.Completed += (s, e) => { if (isle == now && shown) Glaze(); };
+            run(panel, WidthProperty, w, panel.Width); run(panelShadow, WidthProperty, w + 48, panelShadow.Width); slide(panel, at, panel.Margin); slide(panelShadow, under, panelShadow.Margin); panel.BeginAnimation(HeightProperty, tall);
+        }
+
+        // As large as what is in it. Called whenever that may have changed.
+        void Refit()
+        {
+            // What was just put in is only noticed further up at the next layout: ask again all the way.
+            if (Flat) foreach (var x in new DependencyObject[] { grid, rail, sections }) for (var y = x; y != null && y != panel; y = (y is Visual ? VisualTreeHelper.GetParent(y) : null) ?? LogicalTreeHelper.GetParent(y)) { var e = y as UIElement; if (e != null) e.InvalidateMeasure(); }
+            if (Flat && !Isle)
+            {
+                // The icons decide how low the panel can be.
+                if (flatApps == null || flatHead == null) return; // still being built
+                flatApps.InvalidateMeasure(); flatApps.Measure(new Size(AppsW, double.PositiveInfinity)); flatHead.InvalidateMeasure(); flatHead.Measure(new Size(Board ? TimeW - 12 : PanelW, double.PositiveInfinity)); double tall = flatHead.DesiredSize.Height, need = flatApps.DesiredSize.Height;
+                need = Math.Ceiling(Board ? Math.Max(need, tall + 12 + 8 + 48) + 20 + ShelfH + 8 : need + 22 + tall) + 2; flatApps.InvalidateMeasure(); flatHead.InvalidateMeasure();
+                if (Math.Abs(need - flatNeed) < 1) return;
+                flatNeed = need; if (panel.Child != null && panelShadow != null) { Sizes(Here0); if (shown && !moving) Glaze(); }
+                return;
+            }
+            if (!Isle || isleBar == null || isles.Count == 0) return;
+            isleBar.Measure(new Size(double.PositiveInfinity, BarH)); double w = Math.Ceiling(isleBar.DesiredSize.Width) + 10; isleBar.InvalidateMeasure();
+            double h = 0; FrameworkElement b;
+            if (isles.TryGetValue(isle, out b))
+            {
+                var v = b as ScrollViewer; var c = v == null ? b : (FrameworkElement)v.Content;
+                c.InvalidateMeasure(); c.Measure(new Size(IsleW - 26, double.PositiveInfinity)); h = Math.Ceiling(c.DesiredSize.Height) + 12; c.InvalidateMeasure(); b.InvalidateMeasure();
+            }
+            if (Math.Abs(w - barLong) < 1 && Math.Abs(h - isleTall) < 1) return;
+            barLong = w; isleTall = h; if (panel.Child == null || panelShadow == null) return;
+            Sizes(Here0); if (shown && !moving) Glaze();
+        }
+    }
+    // As high as whole lines of its content, so that no line shows only in part.
+    public class Whole : Decorator
+    {
+        public double Step;
+        double Fit(double h) { return double.IsInfinity(h) ? h : Math.Max(1, Math.Floor((h + 0.5) / Step)) * Step; }
+        protected override Size MeasureOverride(Size s) { Child.Measure(new Size(s.Width, Fit(s.Height))); return Child.DesiredSize; }
+        protected override Size ArrangeOverride(Size s) { double h = Math.Min(Fit(s.Height), Child.DesiredSize.Height); Child.Arrange(new Rect(0, Math.Max(0, Math.Floor((s.Height - h) / 2)), s.Width, h)); return s; }
+    }
+    // One below the other, or with Least set in as many columns as there is room for. What belongs together stays together,
+    // and every group goes where there is the most room.
+    public class Flow : StackPanel
+    {
+        public double Least; public Func<UIElement, object> Key; const double Between = 12, Under = 8;
+
+        List<Rect> Lay(double width, out double high)
+        {
+            int n = Math.Max(1, (int)((width + Between) / (Least + Between)));
+            int groups = Children.Cast<UIElement>().Select(Key).Distinct().Count(); n = Math.Max(1, Math.Min(n, groups));
+            double w = Math.Floor((width - Between * (n - 1)) / n); var at = new double[n]; var l = new List<Rect>(); object last = null; int c = 0; bool any = false;
+            foreach (UIElement e in Children)
+            {
+                var k = Key(e);
+                if (!any || !Equals(k, last)) { c = Array.IndexOf(at, at.Min()); if (at[c] > 0) at[c] += Under; last = k; any = true; }
+                e.Measure(new Size(w, double.PositiveInfinity));
+                l.Add(new Rect(c * (w + Between), at[c], w, e.DesiredSize.Height)); at[c] += e.DesiredSize.Height;
+            }
+            high = at.Max(); return l;
+        }
+        protected override Size MeasureOverride(Size s)
+        {
+            if (Least <= 0 || double.IsInfinity(s.Width)) return base.MeasureOverride(s);
+            double h; Lay(s.Width, out h); return new Size(s.Width, h);
+        }
+        protected override Size ArrangeOverride(Size s)
+        {
+            if (Least <= 0) return base.ArrangeOverride(s);
+            double h; int i = 0; foreach (var r in Lay(s.Width, out h)) Children[i++].Arrange(r);
+            return s;
+        }
+    }
+}

@@ -34,6 +34,11 @@ namespace EdgeDock
             int round = 2; DwmSetWindowAttribute(hwnd, 33, ref round, 4);
         }
 
+        // Then left is the middle of what is pointed at, and middle the rim of the panel.
+        static void Beyond(int at, int rim, int w, int h, System.Drawing.Rectangle area, out int x, out int y)
+        {
+            x = Math.Max(area.Left + 6, Math.Min(at - w / 2, area.Right - w - 6)); y = Math.Max(area.Top + 6, Math.Min(Ui.Over < 0 ? rim - h : rim, area.Bottom - h - 6));
+        }
         // left and middle are screen pixels.
         public void Show(Row row, int left, int middle, System.Drawing.Rectangle area, double scale)
         {
@@ -54,7 +59,7 @@ namespace EdgeDock
             if (!usable) { var n = Ui.Text(old != null ? "上次看到的画面" : row.Behind ? "后台标签页，切过去看一次就有画面" : "窗口已最小化，暂时没有画面", 12, Theme.Sub); n.FontFamily = Theme.Font; n.Margin = new Thickness(Pad + 2, 2, Pad, 0); p.Children.Add(n); }
             Content = p;
             int W = (int)Math.Round((w + 2 * Pad) * scale), H = (int)Math.Round((Head + 4 + ph + Pad) * scale);
-            int x = Math.Min(left, area.Right - W - 4), y = Math.Max(area.Top + 6, Math.Min(middle - H / 2, area.Bottom - H - 6));
+            int x = Ui.Flip ? Math.Max(area.Left + 4, left - W) : Math.Min(left, area.Right - W - 4), y = Math.Max(area.Top + 6, Math.Min(middle - H / 2, area.Bottom - H - 6)); if (Ui.Over != 0) Beyond(left, middle, W, H, area, out x, out y);
             Native.SetWindowPos(hwnd, new IntPtr(-1), x, y, W, H, 0x10);
             Screens.Fit(this, hwnd, scale);
             Width = W / scale; Height = H / scale;
@@ -113,7 +118,8 @@ namespace EdgeDock
             var b = peekRow;
             if (b == null || !shown || hold > 0 || moving || !b.IsVisible || (peekApp == null && !Native.IsWindow(peekFor.Peek))) return;
             var side = flyShown ? flyout : panel;
-            int left = (int)side.PointToScreen(new Point(side.ActualWidth + 10, 0)).X, middle = (int)b.PointToScreen(new Point(0, b.ActualHeight / 2)).Y;
+            int left = (int)side.PointToScreen(new Point(OnRight ? -10 : side.ActualWidth + 10, 0)).X, middle = (int)b.PointToScreen(new Point(0, b.ActualHeight / 2)).Y;
+            if (Flat) { left = (int)b.PointToScreen(new Point(b.ActualWidth / 2, 0)).X; middle = (int)panel.PointToScreen(new Point(0, Side == AtTop ? panel.ActualHeight + 10 : -10)).Y; }
             MakePeek();
             if (peekApp != null) { ShowAppPeek(left, middle, WindowsOf(peekApp)); return; }
             peek.Show(peekFor, left, middle, area, scale);
@@ -147,19 +153,33 @@ namespace EdgeDock
         [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
         public bool HotkeyWorks { get; private set; }
         public bool AppKeyWorks { get; private set; }
+        public bool TeamKeyWorks { get; private set; }
+        public bool NextKeyWorks { get; private set; }
+        public bool PrevKeyWorks { get; private set; }
+        static readonly int[] KeyIds = { 1, 3, 5, 6, 4 }; // panel, launcher, next and previous in a team, the teams
+        static readonly string[] KeyTitles = { "呼出快捷键", "启动台快捷键", "编组里切到下一个", "编组里切到上一个", "呼出编组" };
 
         public void SetHotkey()
         {
-            UnregisterHotKey(hwnd, 1);
-            UnregisterHotKey(hwnd, 3);
+            foreach (int id in KeyIds) UnregisterHotKey(hwnd, id);
+            if (Store.C.Light) { AppKeyWorks = HotkeyWorks = TeamKeyWorks = NextKeyWorks = PrevKeyWorks = false; ListenTaps(); return; } // nothing they could call up
             AppKeyWorks = Store.C.AppKey != 0 && !Store.C.Hidden.Contains("apps") && RegisterHotKey(hwnd, 3, Store.C.AppMods | 0x4000, Store.C.AppKey);
-            HotkeyWorks = Store.C.HotKey != 0 && RegisterHotKey(hwnd, 1, Store.C.HotMods | 0x4000, Store.C.HotKey);
+            var c = Store.C; HotkeyWorks = c.HotKey != 0 && RegisterHotKey(hwnd, 1, c.HotMods | 0x4000, c.HotKey);
+            ListenTaps(); TeamKeyWorks = c.TeamCall == 3 && c.TeamKey != 0 && TeamsOn && RegisterHotKey(hwnd, 4, c.TeamMods | 0x4000, c.TeamKey);
+            // Taken from other programs only when there is something to leaf through.
+            bool any = TeamsOn && c.Teams.Count > 0;
+            NextKeyWorks = c.NextKey != 0 && any && RegisterHotKey(hwnd, 5, c.NextMods | 0x4000, c.NextKey);
+            PrevKeyWorks = c.PrevKey != 0 && any && RegisterHotKey(hwnd, 6, c.PrevMods | 0x4000, c.PrevKey);
         }
 
         IntPtr Hook(IntPtr h, int m, IntPtr w, IntPtr l, ref bool handled)
         {
             if (m == 0x312 && w.ToInt32() == 1) { handled = true; TogglePanel(); }
+            if (m == ClipUpdate) ClipChanged();
             if (m == 0x312 && w.ToInt32() == 3) { handled = true; Launch(); }
+            if (m == 0xFF) RawKey(l);
+            if (m == 0x312 && w.ToInt32() == 4) { handled = true; ToggleTeams(); }
+            if (m == 0x312 && (w.ToInt32() == 5 || w.ToInt32() == 6)) { handled = true; LeafTeam(w.ToInt32() == 5 ? 1 : -1); }
             if (m == 6 && (w.ToInt64() & 0xFFFF) == 0) KeepFocusOut(true); // another window is in front again
             return IntPtr.Zero;
         }
@@ -180,21 +200,31 @@ namespace EdgeDock
             if (key == 0xC0) k = "~";
             else if (key >= 0x30 && key <= 0x39) k = ((char)key).ToString();
             else if (key == 0x20) k = "空格";
+            else if (key >= 0x25 && key <= 0x28) k = "←↑→↓".Substring(key - 0x25, 1);
             return ((mods & 2) != 0 ? "Ctrl + " : "") + ((mods & 1) != 0 ? "Alt + " : "") + ((mods & 4) != 0 ? "Shift + " : "") + ((mods & 8) != 0 ? "Win + " : "") + k;
         }
 
-        void AskHotkey(bool app)
+        static void KeyOf(int which, ref int mods, ref int key, bool set)
+        {
+            var c = Store.C;
+            if (which == 0) { if (set) { c.HotMods = mods; c.HotKey = key; } mods = c.HotMods; key = c.HotKey; }
+            else if (which == 1) { if (set) { c.AppMods = mods; c.AppKey = key; } mods = c.AppMods; key = c.AppKey; }
+            else if (which == 2) { if (set) { c.NextMods = mods; c.NextKey = key; } mods = c.NextMods; key = c.NextKey; }
+            else if (which == 4) { if (set) { c.TeamMods = mods; c.TeamKey = key; } mods = c.TeamMods; key = c.TeamKey; }
+            else { if (set) { c.PrevMods = mods; c.PrevKey = key; } mods = c.PrevMods; key = c.PrevKey; }
+        }
+        void AskHotkey(int which)
         {
             Held(() =>
             {
-                UnregisterHotKey(hwnd, app ? 3 : 1); // so that the present keys can be pressed here too
-                var text = new TextBlock { Text = app ? KeyName(Store.C.AppMods, Store.C.AppKey) : KeyName(Store.C.HotMods, Store.C.HotKey), FontSize = 22, FontWeight = FontWeights.SemiBold, Foreground = Theme.Text, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 18, 0, 4) };
+                int mods = 0, key = 0; KeyOf(which, ref mods, ref key, false);
+                UnregisterHotKey(hwnd, KeyIds[which]); // so that the present keys can be pressed here too
+                var text = new TextBlock { Text = KeyName(mods, key), FontSize = 22, FontWeight = FontWeights.SemiBold, Foreground = Theme.Text, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 18, 0, 4) };
                 var hint = new TextBlock { Text = "直接按下新的组合键，要带 Ctrl、Alt 或 Win", FontSize = 13, Foreground = Theme.Sub, TextWrapping = TextWrapping.Wrap };
-                int mods = app ? Store.C.AppMods : Store.C.HotMods, key = app ? Store.C.AppKey : Store.C.HotKey;
                 var ok = new Button { Content = "确定", IsDefault = true, Focusable = false };
                 var none = new Button { Content = "不用快捷键", Focusable = false };
                 var p = new StackPanel(); p.Children.Add(hint); p.Children.Add(text);
-                var w = Ui.Dialog(app ? "启动台快捷键" : "呼出快捷键", p, none, ok);
+                var w = Ui.Dialog(KeyTitles[which], p, none, ok);
                 w.PreviewKeyDown += (s, e) =>
                 {
                     e.Handled = true;
@@ -209,7 +239,7 @@ namespace EdgeDock
                 };
                 ok.Click += (s, e) => w.DialogResult = true;
                 none.Click += (s, e) => { key = 0; mods = 0; w.DialogResult = true; };
-                if (w.ShowDialog() == true) { if (app) { Store.C.AppMods = mods; Store.C.AppKey = key; } else { Store.C.HotMods = mods; Store.C.HotKey = key; } Store.Save(); }
+                if (w.ShowDialog() == true) { KeyOf(which, ref mods, ref key, true); Store.Save(); }
                 SetHotkey();
             });
             Relayout(); // the icon names its keys

@@ -66,6 +66,7 @@ namespace EdgeDock
 
         readonly int[] pic; readonly int left, top, w, h; readonly IntPtr owner; readonly bool above;
         readonly Pose from, to; readonly Coil coil, light; readonly Piece[] pieces; readonly Action landed;
+        public static System.Drawing.Rectangle Room; readonly System.Drawing.Rectangle room = Room; // the part of the screen it may be seen in, when it does not come from the left
         readonly int wall; volatile bool stop, still, raise; Pose now; public volatile bool Over; readonly object gate = new object();
         readonly ManualResetEvent up = new ManualResetEvent(false), may = new ManualResetEvent(false), go = new ManualResetEvent(false);
         readonly bool waits; IntPtr window; Native.POINT spot; readonly object life = new object();
@@ -189,6 +190,12 @@ namespace EdgeDock
                     var at = new Native.POINT { X = left + (int)nx, Y = top + (int)ny }; var size = new SIZE { W = w, H = h }; var zero = new Native.POINT();
                     var b = new BLEND { Alpha = (byte)Math.Round(first && waits ? 1 : 255 * Clamp(p.Alpha)), Format = 1 };
                     if (at.X < wall) { zero.X = Math.Min(w - 1, wall - at.X); at.X = wall; size.W = w - zero.X; }
+                    if (wall != int.MinValue && !room.IsEmpty) // the same for the other sides
+                    {
+                        if (at.X + size.W > room.Right) size.W = Math.Max(1, room.Right - at.X);
+                        if (at.Y < room.Top) { zero.Y = Math.Min(h - 1, room.Top - at.Y); at.Y = room.Top; size.H = h - zero.Y; }
+                        if (at.Y + size.H > room.Bottom) size.H = Math.Max(1, room.Bottom - at.Y);
+                    }
                     if (first || whole || fresh) UpdateLayeredWindow(win, IntPtr.Zero, ref at, ref size, dc, ref zero, 0, ref b, 2);
                     else MoveLayeredWindow(win, IntPtr.Zero, ref at, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0, ref b, 2); // the picture is there already
                     lock (gate) now = p; spot = at;

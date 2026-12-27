@@ -17,7 +17,7 @@ namespace EdgeDock
 
         public class ViewSec
         {
-            public string App; public string Id, Title, Icon; public OwnGroup Own; public List<Row> Rows = new List<Row>();
+            public string App; public string Id, Title, Icon, Glyph; public OwnGroup Own; public List<Row> Rows = new List<Row>();
         }
         class RowDrag { public ViewSec From; public Row Row; }
         class SecDrag { public ViewSec Sec; }
@@ -26,7 +26,7 @@ namespace EdgeDock
 
         List<ViewSec> views = new List<ViewSec>();
         readonly Dictionary<string, string> lastKeys = new Dictionary<string, string>();
-        Border dropLine; ScrollViewer sectionScroll;
+        Border dropLine; TextBlock noWindows; ScrollViewer sectionScroll;
 
         // ---------- arranging ----------
 
@@ -36,9 +36,9 @@ namespace EdgeDock
             var res = new List<ViewSec>();
             var owned = new HashSet<string>(c.Groups.SelectMany(g => g.Items));
             var found = new Dictionary<string, Row>();
-            foreach (var sec in s.Sections)
+            foreach (var sec in s.Sections.Concat(Plugins.Sections()))
             {
-                var v = new ViewSec { Id = sec.Title, Title = sec.Title, Icon = sec.Icon, App = sec.App };
+                var v = new ViewSec { Id = sec.Kind != null && sec.Kind.StartsWith("plugin:") ? sec.Kind : sec.Title, Title = sec.Title, Icon = sec.Icon, Glyph = sec.Glyph, App = sec.App };
                 foreach (var r in sec.Rows)
                     if (IsDismissed(r.Key)) continue;
                     else if (owned.Contains(r.Key))
@@ -155,11 +155,11 @@ namespace EdgeDock
 
         FrameworkElement BuildSections()
         {
-            sections = new StackPanel();
+            sections = new Flow { Least = Flat ? 220 : 0, Key = e => ((Place)((FrameworkElement)e).Tag).Sec };
             dropLine = new Border { Height = 3, CornerRadius = new CornerRadius(1.5), Background = Theme.Accent, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
-            var layer = new Grid(); layer.Children.Add(sections); layer.Children.Add(dropLine);
+            var layer = new Grid(); layer.Children.Add(sections); layer.Children.Add(dropLine); noWindows = Ui.Text("没有打开的窗口", 12, Theme.Sub); noWindows.HorizontalAlignment = HorizontalAlignment.Center; noWindows.Margin = new Thickness(0, 14, 0, 14); noWindows.Visibility = Visibility.Collapsed; layer.Children.Add(noWindows);
             double at = sectionScroll == null ? 0 : sectionScroll.VerticalOffset;
-            var list = sectionScroll = Scroll(layer); RoutedEventHandler back = null;
+            var list = sectionScroll = Scroll(layer); if (Flat) Fade(list); RoutedEventHandler back = null;
             back = (s, e) => { list.Loaded -= back; Dispatcher.BeginInvoke(new Action(() => list.ScrollToVerticalOffset(at)), System.Windows.Threading.DispatcherPriority.Background); };
             if (at > 0) list.Loaded += back; // a rebuilt panel stays where it was
 
@@ -168,13 +168,15 @@ namespace EdgeDock
             add.Children.Add(plus); add.Children.Add(Ui.Text("新建分组", 12, Theme.Sub));
             var button = Ui.Hoverable(add, 8); button.Padding = new Thickness(0, 6, 0, 7); button.Margin = new Thickness(0, 4, 0, 0);
             Ui.Click(button, NewGroup); var foot = new StackPanel(); foot.Children.Add(SpaceFoot());
-            if (Store.C.Hidden.Contains("spaces")) foot.Children.Add(button);
+            if (Flat && !Isle) { } // elsewhere
+            else if (Store.C.Hidden.Contains("spaces")) { if (!Tiled) foot.Children.Add(button); }
             else
             {
                 var set = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
                 var mark = Ui.Glyph("\uE737", 12, Theme.Sub); mark.Margin = new Thickness(0, 0, 7, 0); set.Children.Add(mark); set.Children.Add(Ui.Text("工作区", 12, Theme.Sub));
                 var door = Ui.Hoverable(set, 8); door.Padding = button.Padding; door.Margin = button.Margin; Ui.Tip(door, "保存一组窗口，一键恢复", PlacementMode.Top); Ui.Click(door, ToggleSpaces);
-                var two = new UniformGrid { Columns = 2 }; two.Children.Add(button); two.Children.Add(door); foot.Children.Add(two);
+                var two = new UniformGrid { Columns = Tiled ? 1 : 2 }; if (!Tiled) two.Children.Add(button); two.Children.Add(door); // a new group would not be seen among tiles
+                 foot.Children.Add(two);
             }
 
             var dock = new DockPanel();
@@ -191,11 +193,12 @@ namespace EdgeDock
             bool folded = Store.C.Collapsed.Contains(sec.Id);
             var head = new StackPanel { Orientation = Orientation.Horizontal };
             if (sec.Icon != null) { var i = AppFace(sec.App, sec.Icon, 15); i.Margin = new Thickness(0, 0, 6, 0); head.Children.Add(i); }
+            else if (sec.Glyph != null) { var i = Ui.Glyph(sec.Glyph, 13, Theme.Sub); i.Margin = new Thickness(0, 0, 7, 0); head.Children.Add(i); }
             head.Children.Add(Ui.Text(sec.Title, 12, sec.Own != null ? Theme.Accent : Theme.Sub, true));
             var chip = new Border { Child = head, Padding = new Thickness(5, 3, 9, 4), HorizontalAlignment = HorizontalAlignment.Left };
             var fold = Ui.Hoverable(Ui.Glyph(folded ? "\uE76C" : "\uE70D", 10, Theme.Sub), 7);
             fold.Width = 30; fold.Height = 24;
-            var bar = new DockPanel { Background = Brushes.Transparent, Margin = new Thickness(0, sections.Children.Count == 0 ? 6 : folded ? 8 : 14, 0, 4), Tag = new Place { Sec = sec, Index = -1 } };
+            var bar = new DockPanel { Background = Brushes.Transparent, Margin = new Thickness(0, Flat ? 0 : sections.Children.Count == 0 ? 6 : folded ? 8 : 14, 0, 4), Tag = new Place { Sec = sec, Index = -1 } };
             DockPanel.SetDock(fold, Dock.Right); bar.Children.Add(fold);
             if (folded)
             {
@@ -237,6 +240,7 @@ namespace EdgeDock
         {
             double a = first ? 13 : 0, b = last ? 13 : 0;
             row.Margin = new Thickness(3, first ? 3 : 0, 3, last ? 3 : 0);
+            if (Flat && !Isle) return new Border { Tag = place, Child = row }; // is on a card already
             return new Border { Background = Theme.Card, BorderBrush = Theme.Stroke, BorderThickness = new Thickness(1, first ? 1 : 0, 1, last ? 1 : 0), CornerRadius = new CornerRadius(a, a, b, b), Tag = place, Child = row };
         }
 
@@ -263,7 +267,7 @@ namespace EdgeDock
             }
             b.Padding = new Thickness(8, 7, 8, 8);
             if (r.Peek != IntPtr.Zero && !Store.C.NoPeek) Peekable(b, r); else Ui.Tip(b, r.Title, PlacementMode.Right);
-            Draggable(b, new RowDrag { From = sec, Row = r }, () => new DataObject(RowFormat, "1"), DragDropEffects.Move, () => { Shrink.To(r.Peek, b); if (!PutAway(r.Peek, r.Shot, r.Active)) r.Open(); Leave(); });
+            Draggable(b, new RowDrag { From = sec, Row = r }, () => new DataObject(RowFormat, "1"), DragDropEffects.Move, () => { Shrink.To(r.Peek, b); if (!PutAway(r.Peek, r.Shot, r.Active)) r.Open(); if (!r.Stay) Leave(); });
             b.ContextMenu = RowMenu(sec, r);
             sections.Children.Add(Slab(b, new Place { Sec = sec, Index = index }, first, last));
         }
@@ -355,6 +359,7 @@ namespace EdgeDock
             if (sec.Own == null)
             {
                 if (sec.Id == "Obsidian" && Store.C.Dismissed.Count > 0) m.Items.Add(Ui.Item("找回移除的笔记", () => { Store.C.Dismissed.Clear(); Store.Save(); Redraw(); }));
+                if (sec.Id.StartsWith("plugin:")) m.Items.Add(Ui.Item("管理插件…", () => { settingsPage = PluginsAt; settingsScroll = 0; ShowSettings(); }));
                 m.Items.Add(Ui.Item("恢复默认顺序", () => { Store.C.Orders.Remove(sec.Id); Store.Save(); Redraw(); }));
                 return m;
             }
@@ -369,9 +374,16 @@ namespace EdgeDock
 
         // ---------- dragging ----------
 
-        DropSpot FindDrop(double y)
+        // What stands in the same column as x.
+        List<FrameworkElement> Column(double x)
         {
-            var items = sections.Children.OfType<FrameworkElement>().ToList();
+            var all = sections.Children.OfType<FrameworkElement>().ToList(); if (!Flat) return all;
+            var own = all.Where(f => { double l = f.TranslatePoint(new Point(), sections).X - f.Margin.Left; return x >= l - 6 && x < l + f.ActualWidth + 6; }).ToList();
+            return own.Count > 0 ? own : all;
+        }
+        DropSpot FindDrop(Point at)
+        {
+            double y = at.Y; var items = Column(at.X);
             if (items.Count == 0) return null;
             Func<FrameworkElement, double> top = f => f.TranslatePoint(new Point(), sections).Y;
             var e = items.LastOrDefault(f => top(f) <= y) ?? items[0];
@@ -394,7 +406,7 @@ namespace EdgeDock
 
         DropSpot Allowed(DragEventArgs e)
         {
-            var d = FindDrop(e.GetPosition(sections).Y);
+            var d = FindDrop(e.GetPosition(sections));
             if (d == null || dragItem is SecDrag) return d;
             var row = dragItem as RowDrag;
             if (row != null) return CanDrop(row, d.Sec) ? d : null;
@@ -403,6 +415,7 @@ namespace EdgeDock
 
         void DragOverSections(DragEventArgs e)
         {
+            if (Tiled) { Spring(null, null); e.Effects = DragDropEffects.None; return; } // the tiles look after themselves
             double y = e.GetPosition(sectionScroll).Y;
             if (y < 26) sectionScroll.ScrollToVerticalOffset(sectionScroll.VerticalOffset - 9);
             else if (y > sectionScroll.ActualHeight - 26) sectionScroll.ScrollToVerticalOffset(sectionScroll.VerticalOffset + 9);
@@ -410,12 +423,14 @@ namespace EdgeDock
             var d = Allowed(e);
             dropLine.Visibility = d == null ? Visibility.Collapsed : Visibility.Visible;
             if (d == null) { e.Effects = DragDropEffects.None; return; }
-            dropLine.Margin = new Thickness(6, Math.Max(0, d.Line), 6, 0);
+            var col = Flat ? Column(e.GetPosition(sections).X)[0] : null; double from = col == null ? 0 : col.TranslatePoint(new Point(), sections).X;
+            dropLine.Margin = new Thickness(from + 6, Math.Max(0, d.Line), 6 + (col == null ? 0 : Math.Max(0, sections.ActualWidth - from - col.ActualWidth)), 0);
             e.Effects = dragItem is SecDrag || dragItem is RowDrag ? DragDropEffects.Move : DropEffect(e);
         }
 
         void DropOnSections(DragEventArgs e)
         {
+            if (Tiled) { EndDragOver(); return; }
             if (DropOnRow(e)) return;
             var d = Allowed(e);
             if (d == null) return;

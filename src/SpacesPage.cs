@@ -132,7 +132,8 @@ namespace EdgeDock
             }
             var g2 = Group(p); ((FrameworkElement)g2.Parent).Margin = new Thickness(0, Store.C.Spaces.Count > 0 ? 10 : 0, 0, 0); Link(g2, "\uE710", "保存现在的窗口…", NewSpace);
             var note = Note("记下眼前看得见的应用、网页、文件夹和窗口位置，以后点一下就能回到这个样子。被挡住和最小化的也列出来，但默认不恢复。已经开着的只会归位，不会重复打开，也不会关掉任何窗口。\n保存时浏览器会快速翻一遍标签页，用来记下网址，无痕窗口不会记。"); note.Margin = new Thickness(8, 10, 8, 0); p.Children.Add(note);
-            SpaceBox("工作区", false, p, opening);
+            TeamList(p);
+            SpaceBox(TeamsOn ? "工作区和编组" : "工作区", false, p, opening);
         }
 
         void SpacePage(bool opening)

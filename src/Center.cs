@@ -35,9 +35,10 @@ namespace EdgeDock
             DockPanel.SetDock(more, Dock.Right); DockPanel.SetDock(clockTime, Dock.Left);
             if (center) d.Children.Add(more);
             d.Children.Add(clockTime); d.Children.Add(two);
-            var all = new StackPanel(); all.Children.Add(d); BuildZones(all);
+            var all = new StackPanel(); if (Board) more.Visibility = Visibility.Collapsed;
+            if (Isle) { more.Visibility = two.Visibility = Visibility.Collapsed; clockTime.FontSize *= 0.66; } all.Children.Add(d); if (!Isle) BuildZones(all); else zoneLines.Clear();
             var b = center ? Ui.Hoverable(all, 12) : new Border { Child = all, Background = Brushes.Transparent };
-            b.Padding = new Thickness(6, 0, 8, 3); b.Margin = new Thickness(0, 0, 0, 8);
+            b.Padding = new Thickness(6, 0, 8, 3); b.Margin = new Thickness(0, 0, 0, 8); if (Board) b.Padding = new Thickness(9, 4, 4, 7); else if (Isle) b.Padding = new Thickness(9, 6, 9, 8);
             if (center) { Ui.Tip(b, "打开控制中心", PlacementMode.Right); Ui.Click(b, ToggleCenter); }
             b.ContextMenu = Menu(); b.ContextMenu.Items.Add(Ui.Item("添加其他地区的时间…", AddZone));
             if (Store.C.Zones.Count > 0) b.ContextMenu.Items.Add(new Separator());
@@ -55,7 +56,7 @@ namespace EdgeDock
             if (clockTime.Text != t)
             {
                 clockTime.Text = t;
-                clockDate.Text = n.ToString("M月d日"); TickZones();
+                clockDate.Text = n.ToString("M月d日"); TickZones(); Refit();
             }
             var p = System.Windows.Forms.SystemInformation.PowerStatus;
             string w = (p.BatteryChargeStatus & System.Windows.Forms.BatteryChargeStatus.NoSystemBattery) != 0 ? "" : " · " + Math.Round(p.BatteryLifePercent * 100) + "%";

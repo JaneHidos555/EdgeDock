@@ -18,7 +18,7 @@ namespace EdgeDock
     public partial class PanelWindow : Window
     {
         const double RailW = 72, Gap = 8;
-        double FlyW { get { return settingsOpen ? 372 + NavW : stashOpen ? StashW : 372; } } // the settings have a list of categories beside them
+        double FlyW { get { return settingsOpen ? 372 + NavW : Isle ? PanelW : stashOpen ? StashW : 372; } } // the settings have a list of categories beside them
         const string DragFormat = "EdgeDockItem";
 
         readonly Scanner scanner = new Scanner();
@@ -39,7 +39,7 @@ namespace EdgeDock
         double K { get { return scale * Zoom; } }            // panel units to screen pixels
 
         Border panel, flyout, mediaCard, gridCard;
-        StackPanel rail, sections;
+        Panel rail; StackPanel sections;
         WrapPanel grid;
         Snapshot snap = new Snapshot();
         string signature;
@@ -48,7 +48,7 @@ namespace EdgeDock
         volatile bool shown;
         bool entered;
         bool pinnedNow; FrameworkElement pinMark;
-        bool pinned { get { return pinnedNow; } set { pinnedNow = value; if (pinMark != null) pinMark.Visibility = value ? Visibility.Visible : Visibility.Collapsed; } }
+        bool pinned { get { return pinnedNow; } set { pinnedNow = value; if (pinMark != null) { pinMark.Visibility = value ? Visibility.Visible : Visibility.Collapsed; Refit(); } } }
         // Open menus, dialogs and drags keep the panel visible. Menus are asked themselves, not counted: one that
         // vanishes together with its row does not always say goodbye.
         int held;
@@ -74,12 +74,13 @@ namespace EdgeDock
             Native.SetWindowLong(hwnd, -20, Native.GetWindowLong(hwnd, -20) | 0x08000000 | 0x80); // never steals focus, not in Alt+Tab
             scale = ScaleOf(WF.Screen.PrimaryScreen.WorkingArea);
 
-            HwndSource.FromHwnd(hwnd).AddHook(Hook); SetHotkey(); WatchAlerts(); PreviewKeyDown += (s, e) => FolderKeys(e);
+            HwndSource.FromHwnd(hwnd).AddHook(Hook); Ui.Flip = OnRight; Ui.Over = Side == AtTop ? 1 : Side == AtBottom ? -1 : 0; SetHotkey(); WatchClips(); WatchAlerts(); PreviewKeyDown += (s, e) => FolderKeys(e);
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (s, e) => Dispatcher.BeginInvoke(new Action(ScreensChanged));
             scanner.Updated += s => Dispatcher.BeginInvoke(new Action(() => Apply(s)));
             scanner.Start();
             poll = new DispatcherTimer(TimeSpan.FromMilliseconds(40), DispatcherPriority.Normal, (s, e) => Poll(), Dispatcher);
-            mediaTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (s, e) => { if (moving || blending) return; RefreshMedia(); Tick(); RefreshTray(); ReadLoad(); }, Dispatcher);
+            StartPlugins();
+            mediaTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (s, e) => { if (moving || blending) return; RefreshMedia(); Tick(); RefreshTray(); ReadLoad(); if (shown) { Plugins.Owner = hwnd; Plugins.Tick(); } }, Dispatcher);
             Dispatcher.BeginInvoke(new Action(async () => { await System.Threading.Tasks.Task.Delay(900); try { Warm(); } catch (Exception e) { Util.Log(e); } }), DispatcherPriority.ApplicationIdle);
             poll.Stop(); mediaTimer.Stop(); // both run only while the panel is open
             new System.Threading.Thread(WatchEdge) { IsBackground = true, Priority = System.Threading.ThreadPriority.AboveNormal }.Start();
@@ -89,20 +90,14 @@ namespace EdgeDock
 
         // ---------- show and hide ----------
 
-        System.Drawing.Rectangle Zone(WF.Screen sc)
-        {
-            var wa = sc.WorkingArea;
-            int h = Store.C.FullEdge ? wa.Height : (int)(PanelHeight(wa) * K);
-            return new System.Drawing.Rectangle(wa.Left, wa.Top + (wa.Height - h) / 2, 2, h);
-        }
         double PanelHeight(System.Drawing.Rectangle wa) { return Math.Min(Store.C.PanelHeight, wa.Height / K - 40); }
 
-        static HashSet<int> Edges() { return new HashSet<int>(WF.Screen.AllScreens.Select(s => s.WorkingArea.Left)); }
-        volatile HashSet<int> leftEdges = Edges();
+        volatile HashSet<int> edges = Edges();
 
         // While hidden this thread is all that runs: a few cursor queries, without waking the UI. The time at the edge is
         // taken here, so that even a short touch counts.
         volatile bool asked;
+        bool KeysOnly { get { return Store.C.NoEdge && HotkeyWorks; } } // without working keys nothing would bring it out any more
         void WatchEdge()
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -111,10 +106,10 @@ namespace EdgeDock
             {
                 System.Threading.Thread.Sleep(15);
                 if (n % 64 == 0) Taskbar.Keep();
-                if (shown && !alone) { ready = false; since = -1; continue; }
+                if ((shown && !alone) || KeysOnly || Store.C.Light) { ready = false; since = -1; continue; }
                 Native.POINT c;
                 if (!Native.GetCursorPos(out c)) continue;
-                if (!leftEdges.Contains(c.X) && !leftEdges.Contains(c.X - 1)) { ready = true; since = -1; continue; }
+                if (!Touches(c)) { ready = true; since = -1; continue; }
                 if (!ready || asked) continue; // just closed with the mouse still at the edge: it has to leave first
                 if (since < 0) since = clock.ElapsedMilliseconds;
                 bool button = Native.GetAsyncKeyState(1) < 0; // dragging a file here opens it too, after a longer pause
@@ -144,6 +139,7 @@ namespace EdgeDock
             var now = DateTime.UtcNow;
             bool inside = Hit(panel, c) || (flyShown && Hit(flyout, c)) || (peek != null && peek.Under(c));
             if (inside) { entered = visited = true; outSince = null; return; }
+            if (alone && settingsOpen) { outSince = null; if (hold == 0 && SettingsLeft(c)) HidePanel(); return; }
             if (Native.GetAsyncKeyState(1) < 0 && !Native.IsOwn(c)) foreach (var m in menus.ToArray()) m.IsOpen = false; // clicked somewhere else
             if (pinned || hold > 0 || Typing()) { outSince = null; return; }
             if (outSince == null) outSince = now;
@@ -154,25 +150,28 @@ namespace EdgeDock
         {
             if (!e.IsVisible || e.ActualWidth == 0) return false;
             var p = e.PointFromScreen(new Point(c.X, c.Y));
-            return p.X > -Gap - 6 && p.Y > -10 && p.X < e.ActualWidth + Gap + 2 && p.Y < e.ActualHeight + 10;
+            double near = OnRight ? 2 : 6, far = OnRight ? 6 : 2, high = Flat ? Gap + 6 : 10;
+            return p.X > -Gap - near && p.Y > -high && p.X < e.ActualWidth + Gap + far && p.Y < e.ActualHeight + high;
         }
 
-        public void Summon() { if (shown && alone) { Unfold(); entered = false; } if (!shown) { ShowPanel(WF.Screen.PrimaryScreen); entered = false; } }
+        public void Summon() { if (Store.C.Light) { SettingsOnly(); return; } if (shown && alone) { Unfold(); entered = false; } if (!shown) { ShowPanel(WF.Screen.PrimaryScreen); entered = false; } }
 
         void ShowPanel(WF.Screen sc)
         {
-            var wa = sc.WorkingArea;
+            bool deep = tileApp != null; tileApp = null;
+            var wa = sc.WorkingArea; if (Isle && isle != "") { isle = ""; Build(); } // small again
+            else if (deep && Tiled) DrawTiles();
             if ((DateTime.UtcNow - hiddenAt).TotalMinutes > 2) picked.Clear(); // long forgotten
             scale = ScaleOf(wa);
             if (Theme.Refresh() || builtFor != scale) Build();
             Gone();
             if (!IsVisible && (leaving == null || leaving.Over)) TakeBackdrop(wa); // still sliding out: keep the picture from last time
             area = wa;
-            screenOnLeft = WF.Screen.AllScreens.Any(s => s.Bounds.IntersectsWith(new System.Drawing.Rectangle(wa.Left - 600, wa.Top, 600, wa.Height)));
+            screenBeside = Beside(wa);
             Seat(); Screens.Fit(this, hwnd, scale);
             Height = wa.Height / scale;
             Seat();
-            panel.Height = flyout.Height = PanelHeight(wa);
+            Sizes(wa);
             Glaze();
             shown = true; entered = visited = true; outSince = null; ShowAlerts();
             scanner.Active = true; scanner.Wake();
@@ -192,13 +191,13 @@ namespace EdgeDock
         // A screen was plugged in or out, or its scaling was changed.
         async void ScreensChanged()
         {
-            leftEdges = Edges();
+            edges = Edges();
             await System.Threading.Tasks.Task.Delay(600); // until Windows has moved everything
-            leftEdges = Edges();
+            edges = Edges();
             if (!shown || moving) return; // the next opening fits itself
             var wa = area = WF.Screen.FromHandle(hwnd).WorkingArea;
             scale = ScaleOf(wa);
-            screenOnLeft = WF.Screen.AllScreens.Any(s => s.Bounds.IntersectsWith(new System.Drawing.Rectangle(wa.Left - 600, wa.Top, 600, wa.Height)));
+            screenBeside = Beside(wa);
             Screens.Fit(this, hwnd, scale);
             Height = wa.Height / scale; Seat();
             Relayout();
@@ -217,6 +216,7 @@ namespace EdgeDock
         void Unkeep()
         {
             if (flyShown) return;
+            if (onlySettings) { ShowSettings(); Arrange(); return; }
             var it = kept as ShelfItem;
             if (it != null) { flyItem = it; flyDir = keptDir; ShowFlyout(it, keptAt); }
             else if (kept != null) { if (!keptEnd) stayAt = keptAt; ShowStash(); }
@@ -251,12 +251,11 @@ namespace EdgeDock
         }
 
         static int RestAfter = 60000;
-        double Away { get { return -(PanelW + 40); } }
         bool warmed; // has been drawn once
         bool moving; // on its way in: nothing is redrawn meanwhile
-        System.Drawing.Rectangle area; bool screenOnLeft;
+        System.Drawing.Rectangle area; bool screenBeside;
 
-        void Seat() { Native.SetWindowPos(hwnd, IntPtr.Zero, area.Left, area.Top, 0, 0, 0x15); }
+        void Seat() { Native.SetWindowPos(hwnd, IntPtr.Zero, SeatX(area), area.Top, 0, 0, 0x15); }
         async void ToggleTaskbar()
         {
             Taskbar.Set(!Store.C.HideTaskbar);
@@ -276,7 +275,7 @@ namespace EdgeDock
             scale = ScaleOf(wa);
             Build();
             if (shown) { Screens.Fit(this, hwnd, scale); Height = wa.Height / scale; Seat(); }
-            panel.Height = flyout.Height = PanelHeight(wa);
+            Sizes(wa);
             Glaze();
             RefreshMedia();
             still = open; // it was there already
@@ -290,15 +289,15 @@ namespace EdgeDock
 
         void TakeBackdrop(System.Drawing.Rectangle wa)
         {
-            backdrop = Theme.Glass ? Glass.Capture(wa.Left, wa.Top, Math.Min(wa.Width, (int)((MaxWide + MaxStash + 60) * K)), wa.Height, scale, backdrop) : null;
+            backdrop = Theme.Glass ? Glass.Capture(SeatX(wa), wa.Top, Flat ? wa.Width : Math.Min(wa.Right - SeatX(wa), (int)((2 * Gap + MaxWide + MaxStash + 60) * K)), wa.Height, scale, backdrop) : null;
         }
 
-        void Glaze() { Glaze(panel, Gap, RailW + MainW); if (flyShown) Glaze(flyout, PageAt, FlyW); }
+        void Glaze() { Glaze(panel, Flat ? FlatAt : Gap, PanelW); if (flyShown) Glaze(flyout, PageAt, FlyW); }
         void Glaze(Border b, double left, double width)
         {
             bool on = Theme.Glass && backdrop != null;
             b.BorderThickness = new Thickness(on ? 0 : 1);
-            b.Background = on ? backdrop.Render(left * K, (Height / Zoom - b.Height) / 2 * K, (int)(width * K), (int)(b.Height * K), Store.C.Radius * K, K, Theme.Dark, Store.C.Style == 2, Store.C.GlassOpacity / 100.0, Store.C.Back.Length > 0 ? Theme.Back : (Color?)null) : Theme.Panel;
+            b.Background = on ? backdrop.Render((OnRight ? Width / Zoom - left - width : left) * K, (Side == AtTop ? (b == flyout ? PageIn : Gap) : Side == AtBottom ? Height / Zoom - b.Height - (b == flyout ? PageIn : Gap) : (Height / Zoom - b.Height) / 2 + Lower) * K, (int)(width * K), (int)(b.Height * K), Store.C.Radius * K, K, Theme.Dark, Store.C.Style == 2, Store.C.GlassOpacity / 100.0, Store.C.Back.Length > 0 ? Theme.Back : (Color?)null) : Theme.Panel;
         }
 
         // The panel has to step aside for a moment so that it is not part of its own background.
@@ -333,7 +332,7 @@ namespace EdgeDock
             return new Border
             {
                 Width = width, CornerRadius = new CornerRadius(Store.C.Radius), Background = Theme.Panel, BorderBrush = Theme.Line, BorderThickness = new Thickness(1),
-                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center
+                HorizontalAlignment = Along, VerticalAlignment = Upright
             };
         }
 
@@ -342,8 +341,8 @@ namespace EdgeDock
         {
             var g = new Shade(of.CornerRadius.TopLeft, K, Theme.Dark)
             {
-                Width = of.Width + 48, Margin = new Thickness(of.Margin.Left - 24, -24, 0, -24), IsHitTestVisible = false,
-                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center
+                Width = of.Width + 48, Margin = From((OnRight ? of.Margin.Right : of.Margin.Left) - 24, 24), IsHitTestVisible = false,
+                HorizontalAlignment = Along, VerticalAlignment = Upright
             };
             g.SetBinding(HeightProperty, new System.Windows.Data.Binding("Height") { Source = of, Converter = new Taller() });
             g.SetBinding(VisibilityProperty, new System.Windows.Data.Binding("Visibility") { Source = of });
@@ -365,12 +364,12 @@ namespace EdgeDock
             FontFamily = Theme.Font;
             RemoveHandler(ContextMenuOpeningEvent, new ContextMenuEventHandler(DressOpening)); AddHandler(ContextMenuOpeningEvent, new ContextMenuEventHandler(DressOpening), true);
             EndShift(); Land(); builtFor = scale; Icons.Scale = K;
-            Width = (RailW + MainW + FlyW + 60) * Zoom;
+            Widen(RailW + MainW + FlyW + 60);
             var root = new Grid { LayoutTransform = new ScaleTransform(Zoom, Zoom) };
             panel = Surface(RailW + MainW);
-            panel.Margin = new Thickness(Gap, 0, 0, 0);
+            panel.Margin = From(Gap);
             flyout = Surface(FlyW);
-            flyout.Margin = new Thickness(Gap + RailW + MainW + Gap, 0, 0, 0);
+            flyout.Margin = From(Gap + RailW + MainW + Gap);
             flyout.Visibility = Visibility.Collapsed; flyShown = false;
             flyout.AllowDrop = true;
             flyout.DragOver += (s, e) => OverPage(e);
@@ -378,7 +377,8 @@ namespace EdgeDock
             flyout.Drop += (s, e) => DropOnPage(e);
 
             // Left: the shelf (EdgeShelf).
-            rail = new StackPanel { Margin = new Thickness(0, 4, 0, 4) };
+            flatApps = null; flatHead = isleBar = null; isles.Clear(); isleTabs.Clear(); // nothing measures what is no longer there
+            rail = Isle ? (Panel)new WrapPanel { ItemWidth = RailItem } : new StackPanel { Orientation = Board ? Orientation.Horizontal : Orientation.Vertical }; rail.Margin = new Thickness(0, 4, 0, 4);
             var foot = new StackPanel { Margin = new Thickness(0, 2, 0, 10) };
             foot.Children.Add(Meter());
             var pinButton = Ui.Button("\uE77A", "面板已固定，点一下恢复自动收起", () => { pinned = false; if (settingsOpen) ShowSettings(); else if (stashOpen) { Stay(); ShowStash(); } else if (skinFor != null) ShowSkin(skinFor); else if (flyItem != null) ShowFlyout(flyItem); }, 40, 16);
@@ -389,16 +389,15 @@ namespace EdgeDock
             if (Store.C.Hidden.Contains("clock") && !Store.C.Hidden.Contains("center")) foot.Children.Add(Ui.Button("\uE9E9", "控制中心", ToggleCenter, 40, 16));
             var bar = Ui.Button("\uE90E", Store.C.HideTaskbar ? "显示系统任务栏" : "隐藏系统任务栏", ToggleTaskbar, 40, 16);
             if (Store.C.HideTaskbar) ((TextBlock)bar.Child).Foreground = Theme.Accent;
-            foot.Children.Add(bar);
+            bar.Tag = "taskbar"; foot.Children.Add(bar);
             var gear = new Grid { Width = 40, Height = 40 }; gear.Children.Add(Ui.Button("\uE713", "设置", ToggleSettings, 40, 16)); gear.Children.Add(updateMark = Dot(Updater.State == Stage.Ready)); foot.Children.Add(gear);
             var railDock = new DockPanel();
             DockPanel.SetDock(foot, Dock.Bottom);
-            var stash = StashIcon(); DockPanel.SetDock(stash, Dock.Top);
-            railDock.Children.Add(stash);
-            if (!Store.C.Hidden.Contains("apps")) { var find = LaunchIcon(); DockPanel.SetDock(find, Dock.Top); railDock.Children.Add(find); }
+            var clock = Clock(); var stash = StashIcon(); var find = LaunchIcon(); if (Store.C.Hidden.Contains("apps")) find.Visibility = Visibility.Collapsed;
+            DockPanel.SetDock(stash, Dock.Top); DockPanel.SetDock(find, Dock.Top); if (!Flat) { railDock.Children.Add(stash); railDock.Children.Add(find); }
             var rule = new Border { Height = 1, Width = 30, Background = Theme.Track, Margin = new Thickness(0, 2, 0, 2) }; DockPanel.SetDock(rule, Dock.Top); railDock.Children.Add(rule);
-            railDock.Children.Add(foot); railDock.Children.Add(Scroll(rail));
-            var railBox = new Border { Width = RailW, Background = Theme.Rail, CornerRadius = new CornerRadius(Math.Max(0, Store.C.Radius - 1), 0, 0, Math.Max(0, Store.C.Radius - 1)), Child = railDock, AllowDrop = true };
+            if (!Flat) { railDock.Children.Add(foot); railDock.Children.Add(Scroll(rail)); }
+            var railBox = new Border { Width = RailW, Background = Theme.Rail, CornerRadius = OnRight ? new CornerRadius(0, Math.Max(0, Store.C.Radius - 1), Math.Max(0, Store.C.Radius - 1), 0) : new CornerRadius(Math.Max(0, Store.C.Radius - 1), 0, 0, Math.Max(0, Store.C.Radius - 1)), Child = railDock, AllowDrop = true };
             railBox.DragOver += (s, e) => { e.Effects = DropEffect(e); e.Handled = true; };
             railBox.Drop += (s, e) => { Spring(null, null); DropOnRail(e); e.Handled = true; };
 
@@ -409,19 +408,24 @@ namespace EdgeDock
             var main = new DockPanel { Margin = new Thickness(12, 12, 12, 8) };
             var gridBar = BuildGridHead();
             DockPanel.SetDock(mediaCard, Dock.Top); DockPanel.SetDock(gridBar, Dock.Top); DockPanel.SetDock(gridCard, Dock.Top);
-            var clock = Clock(); DockPanel.SetDock(clock, Dock.Top); main.Children.Add(clock);
-            main.Children.Add(mediaCard); main.Children.Add(gridBar); main.Children.Add(gridCard);
-            var tray = BuildTray(); DockPanel.SetDock(tray, Dock.Bottom); main.Children.Add(tray);
-            main.Children.Add(BuildSections());
+            var tray = BuildTray();
+            if (Flat) panel.Child = Lying(railBox, clock, stash, find, foot, tray);
+            else
+            {
+                DockPanel.SetDock(clock, Dock.Top); main.Children.Add(clock);
+                main.Children.Add(mediaCard); main.Children.Add(gridBar); main.Children.Add(gridCard);
+                DockPanel.SetDock(tray, Dock.Bottom); main.Children.Add(tray);
+                main.Children.Add(BuildSections());
 
-            var dock = new DockPanel();
-            DockPanel.SetDock(railBox, Dock.Left);
-            dock.Children.Add(railBox); dock.Children.Add(main);
-            panel.Child = dock;
+                var dock = new DockPanel();
+                DockPanel.SetDock(railBox, OnRight ? Dock.Right : Dock.Left);
+                dock.Children.Add(railBox); dock.Children.Add(main);
+                panel.Child = dock;
+            }
             var was = flyout.Parent as Panel; if (was != null) was.Children.Remove(flyout);
             flyHost = new Grid(); flyHost.Children.Add(flyShadow = Shadow(flyout)); flyHost.Children.Add(flyout); flyHost.Children.Add(pageGrip = PageGrip());
             root.Children.Add(flyHost); root.Children.Add(panelShadow = Shadow(panel)); root.Children.Add(panel); root.Children.Add(grips = Grips());
-            FitTiles();
+            FitTiles(); Carry();
             Content = root;
             mediaState = null; signature = null;
             if (alone) Arrange();
@@ -449,7 +453,7 @@ namespace EdgeDock
             t.Children.Add(Ui.Text(m.Title, 13, Theme.Text, true));
             if (!string.IsNullOrEmpty(m.Artist)) t.Children.Add(Ui.Text(m.Artist, 11.5, Theme.Sub));
             d.Children.Add(art); d.Children.Add(next); d.Children.Add(play); d.Children.Add(t);
-            mediaCard.Child = d;
+            mediaCard.Child = d; if (Flat) Refit();
         }
 
         // ---------- sites, apps, open items ----------
@@ -458,7 +462,7 @@ namespace EdgeDock
         void Apply(Snapshot s)
         {
             FollowRenames(s);
-            string sig = s.Signature();
+            string sig = s.Signature() + Plugins.Stamp;
             snap = s;
             if (dragItem != null && (hold > 0 || Mouse.LeftButton == MouseButtonState.Pressed)) return; // do not redraw under a drag
             if (moving) return;
@@ -468,8 +472,9 @@ namespace EdgeDock
             signature = sig;
             sections.Children.Clear();
             views = Arrange(s);
-            foreach (var v in views) AddSection(v);
-            targetView = null; CheckPeek();
+            if (Tiled) DrawTiles(); else foreach (var v in views) if (!Flat || v.Own == null || v.Rows.Count > 0) AddSection(v); // there is no room for empty groups there; a row still gets into one with its menu
+            if (noWindows != null) noWindows.Visibility = Flat && sections.Children.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            targetView = null; CheckPeek(); if (Isle && isle == "wins") Refit();
         }
 
         // The sites and apps fold away like the groups below them.
@@ -489,11 +494,11 @@ namespace EdgeDock
         void RebuildGrid()
         {
             FillGrid();
-            bool any = grid.Children.Count > 0, folded = Store.C.Collapsed.Contains(GridFold);
+            bool any = grid.Children.Count > 0, folded = !Flat && Store.C.Collapsed.Contains(GridFold);
             gridHead.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
             gridCard.Visibility = any && !folded ? Visibility.Visible : Visibility.Collapsed;
             gridTitle.Text = Store.C.Hidden.Contains("apps") ? "常用网站" : "应用";
-            gridArrow.Text = folded ? "\uE76C" : "\uE70D"; gridCount.Text = folded ? grid.Children.Count.ToString() : "";
+            gridArrow.Text = folded ? "\uE76C" : "\uE70D"; gridCount.Text = folded ? grid.Children.Count.ToString() : ""; if (Flat) FitTiles(); Refit();
         }
 
         void FillGrid()
@@ -522,7 +527,7 @@ namespace EdgeDock
                 var a = x; var run = snap.Apps.FirstOrDefault(r => r.Key == a.Key);
                 var menu = Menu();
                 string icon = Util.IconOf(a.Exe, a.Aumid);
-                menu.Items.Add(Ui.Item("换图标…", () => DressApp(a.Key, icon, a.Name)));
+                menu.Items.Add(Ui.Item("换图标…", () => DressApp(a.Key, icon, a.Name))); if (TeamsOn) menu.Items.Add(TeamsFor(a));
                 menu.Items.Add(Ui.Item("取消固定", () => { pins.Remove(a); Store.Save(); RebuildGrid(); }));
                 AddAppTile(a.Key, icon, a.Name, run, () =>
                 {
@@ -533,7 +538,7 @@ namespace EdgeDock
             foreach (var x in snap.Apps.Where(r => !pins.Any(p => p.Key == r.Key)))
             {
                 var r = x; var menu = Menu();
-                menu.Items.Add(Ui.Item("换图标…", () => DressApp(r.Key, Util.IconOf(r.Exe, r.Aumid), r.Name)));
+                menu.Items.Add(Ui.Item("换图标…", () => DressApp(r.Key, Util.IconOf(r.Exe, r.Aumid), r.Name))); if (TeamsOn) menu.Items.Add(TeamsFor(new AppItem { Name = r.Name, Path = r.Exe, Exe = r.Exe, Aumid = r.Aumid }));
                 menu.Items.Add(Ui.Item("固定到边栏", () =>
                 {
                     pins.Add(new AppItem { Name = r.Name, Path = r.Exe, Exe = r.Exe, Aumid = r.Aumid }); Store.Save(); RebuildGrid();
@@ -589,15 +594,20 @@ namespace EdgeDock
             rail.Children.Clear();
             foreach (var x in Store.C.Shelf)
             {
-                var it = x; UIElement view = Face(it, 42);
-                if (Store.C.ShelfNames)
+                var it = x; UIElement view = Face(it, Board ? 32 : 42);
+                if (Board)
+                {
+                    var side = new StackPanel { Orientation = Orientation.Horizontal }; var name = Ui.Text(it.Title, 12.5, Theme.Text); name.MaxWidth = 110; name.Margin = new Thickness(9, 0, 0, 0);
+                    side.Children.Add(view); side.Children.Add(name); view = side;
+                }
+                else if (Store.C.ShelfNames || Isle)
                 {
                     var two = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
                     var label = Ui.Text(it.Title, 10.5, Theme.Text); label.HorizontalAlignment = HorizontalAlignment.Center; label.MaxWidth = 62; label.Margin = new Thickness(0, 1, 0, 0);
                     two.Children.Add(view); two.Children.Add(label); view = two;
                 }
                 var b = Ui.Hoverable(view, 12, it == flyItem ? Theme.Active : null);
-                b.Width = Store.C.ShelfNames ? 66 : 54; b.Height = Store.C.ShelfNames ? 64 : 54; b.Margin = new Thickness(0, 2, 0, 4); b.Tag = it;
+                bool named = Store.C.ShelfNames || Isle; b.Width = Board ? double.NaN : Isle ? 76 : named ? 66 : 54; b.Height = Board ? 44 : named ? 64 : 54; b.Margin = Lies ? new Thickness(1, 0, 3, 0) : new Thickness(0, 2, 0, 4); b.Tag = it; if (Board) b.Padding = new Thickness(8, 0, 12, 0);
                 if (!it.IsGroup && !Exists(it.Path)) b.Opacity = 0.4;
                 Ui.Tip(b, it.Title, PlacementMode.Right);
                 b.ContextMenu = ShelfMenu(it);
@@ -624,17 +634,19 @@ namespace EdgeDock
                     if (OntoFolder(b, it, e)) { Spring(null, null); if (it != flyItem) b.Background = Brushes.Transparent; DropIntoFolder(e, it.Path, true); e.Handled = true; return; }
                     if (!it.IsGroup || ReferenceEquals(dragItem, it)) return; DropInto(it, e); e.Handled = true;
                 };
+                if (Lies) Lift(b);
                 rail.Children.Add(b);
             }
             if (Store.C.Shelf.Count == 0)
-                rail.Children.Add(new TextBlock { Text = "拖文件\n到这里", FontSize = 11.5 * Theme.FontScale, Foreground = Theme.Sub, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 20, 0, 0) });
+                rail.Children.Add(new TextBlock { Text = Lies ? "拖文件到这里" : "拖文件\n到这里", FontSize = 11.5 * Theme.FontScale, Foreground = Theme.Sub, TextAlignment = TextAlignment.Center, Margin = Lies ? new Thickness(12, 8, 0, 8) : new Thickness(0, 20, 0, 0) });
+            Refit();
         }
 
         // The middle of a folder on the shelf takes files into the folder; its upper and lower rim puts them on the shelf beside it.
         bool OntoFolder(Border b, ShelfItem it, DragEventArgs e)
         {
             if (it.IsGroup || dragItem is ShelfItem || !e.Data.GetDataPresent(DataFormats.FileDrop)) return false;
-            double y = e.GetPosition(b).Y / b.ActualHeight;
+            double y = Lies ? e.GetPosition(b).X / b.ActualWidth : e.GetPosition(b).Y / b.ActualHeight;
             return y > 0.18 && y < 0.82 && Directory.Exists(it.Path);
         }
 
@@ -702,7 +714,7 @@ namespace EdgeDock
         void DropOnRail(DragEventArgs e)
         {
             var list = Store.C.Shelf;
-            int at = rail.Children.OfType<Border>().TakeWhile(b => e.GetPosition(b).Y > b.ActualHeight / 2).Count();
+            int at = rail.Children.OfType<Border>().TakeWhile(b => Lies ? Isle && e.GetPosition(b).Y > b.ActualHeight || e.GetPosition(b).X > b.ActualWidth / 2 && e.GetPosition(b).Y > 0 : e.GetPosition(b).Y > b.ActualHeight / 2).Count();
             var own = dragItem as ShelfItem;
             if (own != null)
             {
@@ -737,6 +749,7 @@ namespace EdgeDock
                 if (stashOpen) { stashPinned = false; Native.POINT c; Native.GetCursorPos(out c); if (alone || !Hit(panel, c)) { pinned = false; HidePanel(); kept = null; return; } } // everything goes with it at once, unless the mouse is on the panel
                 else if (alone) { Latest(); ShowStash(); return; } // something opened in its place
             }
+            if (shown && alone && settingsOpen) { HidePanel(); return; } // nothing is left without them
             EndShift(); pageGrip.Visibility = Visibility.Collapsed;
             flyKind = null; flyItem = skinFor = null; settingsOpen = stashOpen = centerOpen = launchOpen = false; WatchFolder(null); Depart(); RebuildRail();
         }
@@ -1027,6 +1040,7 @@ namespace EdgeDock
                 var g = new ShelfItem { Name = r[0], Items = new List<string>() };
                 Store.C.Shelf.Add(g); Store.Save(); ShowFlyout(g);
             })));
+            if (Flat) m.Items.Add(Ui.Item("新建窗口分组…", NewGroup)); // has no button of its own there
             Pop(m, null);
         }
 

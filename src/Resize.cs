@@ -12,7 +12,7 @@ namespace EdgeDock
     public partial class PanelWindow
     {
         public const int MinWide = 270, MaxWide = 640, MinHigh = 360;
-        double PanelW { get { return Math.Max(MinWide, Math.Min(MaxWide, Store.C.PanelWidth)); } }
+        double PanelW { get { return Flat ? Wide(Here0) : Math.Max(MinWide, Math.Min(MaxWide, Store.C.PanelWidth)); } }
         double MainW { get { return PanelW - RailW; } }
         int MaxHigh { get { return (int)((shown ? area.Height : System.Windows.Forms.Screen.PrimaryScreen.WorkingArea.Height) / K - 40); } }
         FrameworkElement panelShadow, flyShadow;
@@ -20,12 +20,21 @@ namespace EdgeDock
         // The panel stays centred, so its height grows on both sides at once.
         FrameworkElement Grips()
         {
-            var frame = new Grid { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = panel.Margin };
+            var frame = new Grid { HorizontalAlignment = Along, VerticalAlignment = Upright, Margin = panel.Margin };
             foreach (var p in new[] { WidthProperty, HeightProperty }) frame.SetBinding(p, new System.Windows.Data.Binding(p.Name) { Source = panel });
-            frame.Children.Add(Grip(1, 0, HorizontalAlignment.Right, VerticalAlignment.Stretch, Cursors.SizeWE));
-            frame.Children.Add(Grip(0, -1, HorizontalAlignment.Stretch, VerticalAlignment.Top, Cursors.SizeNS));
-            frame.Children.Add(Grip(0, 1, HorizontalAlignment.Stretch, VerticalAlignment.Bottom, Cursors.SizeNS));
-            frame.Children.Add(Grip(1, 1, HorizontalAlignment.Right, VerticalAlignment.Bottom, Cursors.SizeNWSE));
+            var outer = OnRight ? HorizontalAlignment.Left : HorizontalAlignment.Right; bool top = Side == AtBottom;
+            if (Flat)
+            {
+                lowGrips.Clear(); int away = top ? -1 : 1; var edge = top ? VerticalAlignment.Top : VerticalAlignment.Bottom;
+                frame.Children.Add(Grip(1, 0, HorizontalAlignment.Right, VerticalAlignment.Stretch, Cursors.SizeWE)); frame.Children.Add(Grip(-1, 0, HorizontalAlignment.Left, VerticalAlignment.Stretch, Cursors.SizeWE));
+                lowGrips.Add(Grip(0, away, HorizontalAlignment.Stretch, edge, Cursors.SizeNS)); lowGrips.Add(Grip(1, away, HorizontalAlignment.Right, edge, top ? Cursors.SizeNESW : Cursors.SizeNWSE)); lowGrips.Add(Grip(-1, away, HorizontalAlignment.Left, edge, top ? Cursors.SizeNWSE : Cursors.SizeNESW));
+                foreach (var x in lowGrips) { x.Visibility = Isle && isle == "" ? Visibility.Collapsed : Visibility.Visible; frame.Children.Add(x); }
+                return frame;
+            }
+            frame.Children.Add(Grip(1, 0, outer, VerticalAlignment.Stretch, Cursors.SizeWE));
+            if (Side != AtTop) frame.Children.Add(Grip(0, -1, HorizontalAlignment.Stretch, VerticalAlignment.Top, Cursors.SizeNS));
+            if (Side != AtBottom) frame.Children.Add(Grip(0, 1, HorizontalAlignment.Stretch, VerticalAlignment.Bottom, Cursors.SizeNS));
+            frame.Children.Add(Grip(1, top ? -1 : 1, outer, top ? VerticalAlignment.Top : VerticalAlignment.Bottom, OnRight || top ? Cursors.SizeNESW : Cursors.SizeNWSE));
             return frame;
         }
 
@@ -33,36 +42,36 @@ namespace EdgeDock
         {
             bool corner = dx != 0 && dy != 0;
             var mark = new Border { Background = Theme.Track, CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
-            if (dx != 0) { mark.Width = 4; mark.Height = 44; } else { mark.Width = 44; mark.Height = 4; }
+            if (dx != 0) { mark.Width = 4; mark.Height = Isle ? 22 : 44; } else { mark.Width = 44; mark.Height = 4; }
             var g = new Border
             {
                 Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)), // not quite invisible, or Windows lets the mouse through
                 HorizontalAlignment = h, VerticalAlignment = v, Cursor = cursor, Child = corner ? null : mark, Tag = "grip" + dx + dy
             };
-            if (dx != 0) { g.Width = corner ? 18 : 9; g.Margin = new Thickness(0, 0, -3, corner ? -3 : 0); }
+            if (dx != 0) { g.Width = corner ? 18 : 9; double low = corner ? -3 : 0; bool l = Flat ? dx < 0 : OnRight; g.Margin = new Thickness(l ? -3 : 0, dy < 0 ? low : 0, l ? 0 : -3, dy < 0 ? 0 : low); }
             if (dy != 0) { g.Height = corner ? 18 : 8; if (!corner) g.Margin = new Thickness(24, dy < 0 ? -3 : 0, 24, dy > 0 ? -3 : 0); }
-            Native.POINT from = new Native.POINT(); double w0 = 0, h0 = 0; bool on = false;
+            Native.POINT from = new Native.POINT(); double w0 = 0, h0 = 0; bool on = false, pulled = false;
             g.MouseEnter += (s, e) => mark.Visibility = Visibility.Visible;
             g.MouseLeave += (s, e) => { if (!on) mark.Visibility = Visibility.Collapsed; };
             g.MouseLeftButtonDown += (s, e) =>
             {
                 e.Handled = true;
-                if (e.ClickCount == 2) { if (dx != 0) Store.C.PanelWidth = 340; if (dy != 0) Store.C.PanelHeight = 780; Store.Save(); Relayout(); return; }
-                Native.GetCursorPos(out from); w0 = PanelW; h0 = panel.Height; on = true; held++;
-                Width = (MaxWide + FlyW + 60) * Zoom; // room to grow, once instead of at every step
+                if (e.ClickCount == 2) { if (Isle) { if (dx != 0) Store.C.IsleWidth = 0; if (dy != 0) Store.C.IsleHeight = 0; } else if (Flat) { if (dx != 0) Store.C.FlatWidth = 0; if (dy != 0) Store.C.FlatHeight = 0; } else { if (dx != 0) Store.C.PanelWidth = 340; if (dy != 0) Store.C.PanelHeight = 780; } Store.Save(); Relayout(); return; }
+                Native.GetCursorPos(out from); w0 = PanelW; h0 = panel.Height; on = true; pulled = false; held++;
                 g.CaptureMouse();
             };
             g.MouseMove += (s, e) =>
             {
                 if (!on) return;
-                Native.POINT c; Native.GetCursorPos(out c);
-                Resize(dx == 0 ? w0 : w0 + (c.X - from.X) / K, dy == 0 ? h0 : h0 + 2 * dy * (c.Y - from.Y) / K);
+                Native.POINT c; Native.GetCursorPos(out c); if (!pulled && Math.Abs(c.X - from.X) < 3 && Math.Abs(c.Y - from.Y) < 3) return;
+                if (!pulled) { pulled = true; Widen(MaxWide + FlyW + 60); } // room to grow, once instead of at every step
+                Resize(dx == 0 ? w0 : w0 + (Flat ? dx * (c.X - from.X) / K / Math.Max(0.25, dx > 0 ? 1 - At : At) : Dir * (c.X - from.X) / K), dy == 0 ? h0 : h0 + (Flat ? 1 : 2) * dy * (c.Y - from.Y) / K);
             };
             g.MouseLeftButtonUp += (s, e) => { e.Handled = true; g.ReleaseMouseCapture(); };
             g.LostMouseCapture += (s, e) =>
             {
                 if (!on) return;
-                on = false; held--; Store.Save();
+                on = false; held--; if (!pulled) return; Store.Save();
                 Dispatcher.BeginInvoke(new Action(Relayout)); // glass and everything else for the new size
             };
             return g;
@@ -71,6 +80,16 @@ namespace EdgeDock
         // Cheap enough to follow the mouse.
         void Resize(double w, double h)
         {
+            if (Isle)
+            {
+                if (Math.Abs(w - PanelW) >= 1) Store.C.IsleWidth = (int)Math.Round(Math.Max(MinIsle, Math.Min(MaxIsle, w))); if (Math.Abs(h - panel.Height) >= 1) Store.C.IsleHeight = (int)Math.Round(Math.Max(IsleLow, Math.Min(IsleTop, h - BarH - 2)));
+                Sizes(area); Refit(); return;
+            }
+            if (Flat)
+            {
+                if (Math.Abs(w - PanelW) >= 1) Store.C.FlatWidth = (int)Math.Round(Math.Max(MinFlat, Math.Min(MaxFlat, w))); if (Math.Abs(h - panel.Height) >= 1) Store.C.FlatHeight = (int)Math.Round(Math.Max(MinLow, Math.Min(MaxLow, h)));
+                Sizes(area); return;
+            }
             Store.C.PanelWidth = (int)Math.Round(Math.Max(MinWide, Math.Min(MaxWide, w)));
             if (Math.Abs(h - panel.Height) >= 1)
             {
@@ -79,19 +98,21 @@ namespace EdgeDock
                 panel.Height = flyout.Height = Math.Min(now, max);
             }
             panel.Width = PanelW;
-            flyout.Margin = new Thickness(Gap + PanelW + Gap, 0, 0, 0);
+            flyout.Margin = From(Gap + PanelW + Gap);
             panelShadow.Width = PanelW + 48;
-            flyShadow.Margin = new Thickness(flyout.Margin.Left - 24, -24, 0, -24); pageGrip.Margin = new Thickness(PageAt + FlyW - 6, 0, 0, 0);
+            flyShadow.Margin = From(Gap + PanelW + Gap - 24, 24); pageGrip.Margin = From(PageAt + FlyW - 6);
             FitTiles();
         }
 
         // Spreads the symbols over the whole width.
         void FitTiles()
         {
-            double w = MainW - 24 - 2;
+            double w = (Flat ? AppsW - 16 : MainW - 24) - 2;
             double t = w - 2 * TilePad - 2;
             // In whole pixels, or rounding would push the last one into the next line.
-            grid.ItemWidth = Math.Floor((t * K - 2) / Math.Floor(t / 42)) / K;
+            double n = Math.Floor(t / 42);
+            if (Flat && grid.Children.Count > 0) { int all = grid.Children.Count, lines = (int)Math.Ceiling(all / n); n = Math.Ceiling((double)all / lines); } // even lines instead of a full one and a rest
+            grid.ItemWidth = Math.Min(Flat ? 60 : 999, Math.Floor((t * K - 2) / n) / K); grid.MaxWidth = Flat ? n * grid.ItemWidth + 1 : double.PositiveInfinity;
             trayRow.ItemWidth = Math.Floor(((w - 12) * K - 2) / Math.Floor((w - 12) / 28.5)) / K;
         }
 
@@ -106,19 +127,20 @@ namespace EdgeDock
 
         FrameworkElement Meter()
         {
-            var p = new StackPanel { Width = MeterW };
+            var p = new StackPanel(); if (Isle) p.Orientation = Orientation.Horizontal; else p.Width = MeterW; meterLong = Isle ? 112 : MeterW; // side by side there
             Action<string, bool> line = (name, cpu) =>
             {
                 var d = new DockPanel(); var n = Ui.Text("–", 10.5, Theme.Text, true); DockPanel.SetDock(n, Dock.Right);
                 d.Children.Add(n); d.Children.Add(Ui.Text(name, 10.5, Theme.Sub));
                 var bar = new Border { Height = 3, CornerRadius = new CornerRadius(1.5), Background = Theme.Accent, HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
-                p.Children.Add(d);
-                p.Children.Add(new Border { Height = 3, CornerRadius = new CornerRadius(1.5), Background = Theme.Track, Margin = new Thickness(0, 3, 0, cpu ? 7 : 1), Child = bar });
+                Panel to = p; if (Isle) { to = new StackPanel { Width = meterLong, Margin = new Thickness(0, 0, cpu ? 18 : 0, 0) }; p.Children.Add(to); }
+                to.Children.Add(d);
+                to.Children.Add(new Border { Height = 3, CornerRadius = new CornerRadius(1.5), Background = Theme.Track, Margin = new Thickness(0, 3, 0, cpu && !Isle ? (Board ? 3 : 7) : 1), Child = bar });
                 if (cpu) { cpuText = n; cpuBar = bar; } else { memText = n; memBar = bar; }
             };
             line("CPU", true); line("内存", false);
             var b = Ui.Hoverable(p, 11);
-            b.Padding = new Thickness(6, 6, 6, 7); b.HorizontalAlignment = HorizontalAlignment.Center; b.Margin = new Thickness(0, 4, 0, 4);
+            b.Padding = Board ? new Thickness(6, 1, 6, 1) : new Thickness(6, 6, 6, 7); b.HorizontalAlignment = HorizontalAlignment.Center; b.Margin = new Thickness(0, 4, 0, 4);
             Ui.Tip(b, "打开任务管理器", PlacementMode.Right);
             Ui.Click(b, () => { Util.Start("taskmgr.exe"); Leave(); });
             if (Store.C.Hidden.Contains("perf")) b.Visibility = Visibility.Collapsed;
@@ -140,11 +162,12 @@ namespace EdgeDock
             var m = new MEMORY { size = Marshal.SizeOf(typeof(MEMORY)) };
             if (GlobalMemoryStatusEx(ref m)) Show(memText, memBar, m.load);
         }
-        static void Show(TextBlock t, Border b, double v)
+        double meterLong = MeterW;
+        void Show(TextBlock t, Border b, double v)
         {
             v = Math.Max(0, Math.Min(100, v)); string s = Math.Round(v) + "%";
             if (t.Text == s) return;
-            t.Text = s; b.Width = MeterW * v / 100;
+            t.Text = s; b.Width = meterLong * v / 100;
         }
     }
 }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -48,7 +48,7 @@ namespace EdgeDock
         Target FindTarget(DragEventArgs e)
         {
             double y = e.GetPosition(sections).Y;
-            foreach (var b in sections.Children.OfType<Border>())
+            foreach (var b in Column(e.GetPosition(sections).X).OfType<Border>())
             {
                 var p = b.Tag as Place;
                 if (p == null || p.Index < 0 || p.Index >= p.Sec.Rows.Count) continue;
@@ -114,6 +114,9 @@ namespace EdgeDock
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         struct FILEOP { public IntPtr h; public int what; public string from, to; public ushort flags; public bool aborted; public IntPtr map; public string title; }
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHFileOperation(ref FILEOP o);
+
+        // Into the recycle bin, without asking again.
+        static void Recycle(string path) { var o = new FILEOP { what = 3, from = path + "\0\0", flags = 0x54 }; int r = SHFileOperation(ref o); if (r != 0) Util.Log(new IOException("SHFileOperation " + r)); }
 
         // Done by Windows itself: it asks before replacing anything, shows progress and can undo with Ctrl+Z.
         // now: not before it is done, for files that will not be there much longer.

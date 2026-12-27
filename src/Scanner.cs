@@ -18,6 +18,7 @@ namespace EdgeDock
         public IntPtr Peek;   // window whose picture shows this row: itself, or the browser when the tab is in front
         public string Shot;   // under what name its last picture is kept
         public bool Behind;   // a tab that is not in front: Windows has no live picture of it
+        public bool Busy; public bool Stay; // clicking it leaves the panel open
         public bool Ai;       // window of an AI program: no X, to not lose a conversation by a slip
         public Row Copy() { return (Row)MemberwiseClone(); }
         public IntPtr Window; // set for rows that stand for a whole window, which can be closed from here
@@ -25,7 +26,7 @@ namespace EdgeDock
         public string Id;    // the tab or window behind it, only valid while it is open
         public string Home;  // the section it belongs to by itself
     }
-    public class Section { public string Title, Icon, Kind, App; // App: key of the program
+    public class Section { public string Title, Icon, Glyph, Kind, App; // App: key of the program
         public List<Row> Rows = new List<Row>(); }
     public class RunningApp { public string Key, Name, Exe, Aumid; public List<IntPtr> Windows = new List<IntPtr>(); }
     public class Snapshot

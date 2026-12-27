@@ -111,18 +111,21 @@ namespace EdgeDock
         {
             var c = Store.C;
             Action apply = () => { Store.Save(); Relayout(); };
-            Heading(p, "面板");
+            Heading(p, "大小");
             var g = Group(p);
             Range(g, "整体缩放", c.Zoom, 80, 130, 100, v => (v / 100.0).ToString("0.00") + "x", v => { c.Zoom = v; apply(); });
-            Range(g, "面板宽度", (int)PanelW, MinWide, MaxWide, 340, v => v + "px", v => { c.PanelWidth = v; apply(); });
+            if (Flat)
+            {
+                if (Isle) { Range(g, "小岛宽度", (int)IsleW, MinIsle, MaxIsle, MinIsle, v => v + "px", v => { c.IsleWidth = v; apply(); }); Range(g, "展开高度", c.IsleHeight > 0 ? c.IsleHeight : IsleLow - 1, IsleLow - 1, IsleTop, IsleLow - 1, v => v < IsleLow ? "自动" : v + "px", v => { c.IsleHeight = v < IsleLow ? 0 : v; apply(); }); }
+            if (!Isle) Range(g, "面板宽度", FlatW, MinFlat, MaxFlat, FlatWDefault, v => v + "px", v => { c.FlatWidth = v; apply(); });
+                if (!Isle) Range(g, "面板高度", FlatH, MinLow, MaxLow, FlatHDefault, v => v + "px", v => { c.FlatHeight = v; apply(); });
+            }
+            else Range(g, "面板宽度", (int)PanelW, MinWide, MaxWide, 340, v => v + "px", v => { c.PanelWidth = v; apply(); });
             int high = Math.Max(MaxHigh, MinHigh + 1);
-            Range(g, "面板高度", Math.Max(MinHigh, Math.Min(c.PanelHeight, high)), MinHigh, high, Math.Min(780, high), v => v >= high ? "撑满" : v + "px", v => { c.PanelHeight = v >= high ? 9999 : v; apply(); });
+            Range(g, Flat ? "页面高度" : "面板高度", Math.Max(MinHigh, Math.Min(c.PanelHeight, high)), MinHigh, high, Math.Min(780, high), v => v >= high ? "撑满" : v + "px", v => { c.PanelHeight = v >= high ? 9999 : v; apply(); });
             Range(g, "暂存宽度", Math.Max(MinStash, Math.Min(MaxStash, c.StashWidth)), MinStash, MaxStash, StashDefault, v => v + "px", v => { c.StashWidth = v; apply(); });
             Range(g, "圆角", c.Radius, 0, 42, 22, v => v + "px", v => { c.Radius = v; apply(); });
 
-            Heading(p, "列表");
-            g = Group(p);
-            Stepper(g, "每组显示几条", c.Rows, 1, 20, v => { c.Rows = v; Changed(); });
         }
 
         static Border Pill(string text)

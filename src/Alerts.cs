@@ -50,12 +50,27 @@ namespace EdgeDock
             var now = DateTime.UtcNow;
             lock (expected) { foreach (var old in expected.Where(x => (now - x.Value).TotalSeconds > 10).Select(x => x.Key).ToList()) expected.Remove(old); expected[h] = now; }
         }
+        // Called up or put away with its own keys a program often makes its button or icon blink once or twice. That is no message either.
+        // One that really has something new goes on blinking, and is heard a moment later.
+        static readonly Dictionary<string, DateTime> stirred = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase); static string inFront;
+        const double Calm = 4;
+        public static void Stir(IntPtr h, bool front)
+        {
+            string exe = ExeOf(h); var now = DateTime.UtcNow;
+            lock (stirred)
+            {
+                if (front) { if (inFront != null) stirred[inFront] = now; inFront = exe; } // the one that was in front until now has just left it
+                if (exe != null) stirred[exe] = now;
+                if (stirred.Count > 60) foreach (var old in stirred.Where(x => (now - x.Value).TotalSeconds > Calm).Select(x => x.Key).ToList()) stirred.Remove(old);
+            }
+        }
+        static bool JustMoved(string exe) { DateTime q; lock (stirred) return stirred.TryGetValue(exe, out q) && (DateTime.UtcNow - q).TotalSeconds < Calm; }
         // Folders have nothing to tell.
         public static bool Never(string exe) { return Named.Same(exe, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe")); }
         static void Raise(IntPtr h, TrayIcon t)
         {
-            var r = Raised; if (r == null || Store.C.NoAlerts) return;
-            string exe = ExeOf(h);
+            var r = Raised; if (r == null || Store.C.NoAlerts || Store.C.Light) return;
+            string exe = ExeOf(h); if (exe != null && JustMoved(exe)) return;
             uint pid = PidOf(h);
             if (exe != null) r(new Alert { Exe = exe, Pid = pid, Aumid = Named.AumidOf(pid) ?? (Native.Class(h) == "ApplicationFrameWindow" ? Native.WindowAumid(h) : null), Window = t == null ? h : IntPtr.Zero, Tray = t, Last = DateTime.UtcNow });
         }
@@ -150,8 +165,8 @@ namespace EdgeDock
         void AlertSettings(Panel p)
         {
             var c = Store.C;
-            Heading(p, "新消息提醒"); var g = Group(p);
-            Toggle(g, "有新消息时在左边弹出", !c.NoAlerts, v => { c.NoAlerts = !v; Store.Save(); if (!v) { alerts.Clear(); AlertsChanged(); } ShowSettings(); }, "软件的托盘图标或任务栏按钮闪烁时弹出，点一下就打开。");
+            Heading(p, "弹出提醒"); var g = Group(p);
+            Toggle(g, "有新消息时在屏幕边上弹出", !c.NoAlerts, v => { c.NoAlerts = !v; Store.Save(); if (!v) { alerts.Clear(); AlertsChanged(); } ShowSettings(); }, "软件的托盘图标或任务栏按钮闪烁时弹出，点一下就打开。");
             if (c.NoAlerts) return;
             var apps = CallingApps(); int off = apps.Count(a => a.Off);
             if (!Fold(g, "alerts", "\uE74C", "哪些软件可以提醒", off > 0 ? "已关掉 " + off + " 个" : "每个软件都能单独关掉")) return;
@@ -213,23 +228,24 @@ namespace EdgeDock
             var fresh = now.Where(a => !cards.ContainsKey(a)).ToList();
             foreach (var a in fresh) { var c = Card(a); cards[a] = c; all.Children.Add(c); }
             Height = Math.Max(1, cards.Count) * (CardH + 8) + 8;
-            Native.SetWindowPos(hwnd, IntPtr.Zero, area.Left, area.Top, 0, 0, 0x15);
+            Func<int> x = () => { Native.RECT r; Native.GetWindowRect(hwnd, out r); return Ui.Flip ? area.Right - (r.R - r.L) : area.Left; };
+            Native.SetWindowPos(hwnd, IntPtr.Zero, x(), area.Top, 0, 0, 0x15);
             Screens.Fit(this, hwnd, scale);
-            Native.SetWindowPos(hwnd, new IntPtr(-1), area.Left, area.Top + (int)((area.Height - Height * scale) / 2), 0, 0, 0x11);
+            Native.SetWindowPos(hwnd, new IntPtr(-1), x(), area.Top + (int)((area.Height - Height * scale) / 2), 0, 0, 0x11);
             if (!IsVisible) Show();
             foreach (var a in fresh) Hop(cards[a]);
         }
 
         Border Card(Alert a)
         {
-            var icon = owner.FaceFor(a, 26); icon.Margin = new Thickness(10, 0, 0, 0); DockPanel.SetDock(icon, Dock.Right);
+            var icon = owner.FaceFor(a, 26); icon.Margin = Ui.Flip ? new Thickness(0, 0, 10, 0) : new Thickness(10, 0, 0, 0); DockPanel.SetDock(icon, Ui.Flip ? Dock.Left : Dock.Right);
             var t = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             var name = Ui.Text(a.Name, 13, Theme.Text, true); name.MaxWidth = 170; t.Children.Add(name); t.Children.Add(Ui.Text(a.Tray != null ? "有新消息" : "有新提醒", 11.5, Theme.Sub));
             var d = new DockPanel(); d.Children.Add(icon); d.Children.Add(t);
             var b = new Border
             {
-                Child = d, Height = CardH, Padding = new Thickness(26, 0, 10, 0), Margin = new Thickness(-12, 4, 0, 4), CornerRadius = new CornerRadius(14), HorizontalAlignment = HorizontalAlignment.Left, Cursor = Cursors.Hand,
-                Background = new SolidColorBrush(Theme.Back), BorderBrush = Theme.Track, BorderThickness = new Thickness(1), RenderTransform = new TranslateTransform(Gone, 0)
+                Child = d, Height = CardH, Padding = Ui.Flip ? new Thickness(10, 0, 26, 0) : new Thickness(26, 0, 10, 0), Margin = Ui.Flip ? new Thickness(0, 4, -12, 4) : new Thickness(-12, 4, 0, 4), CornerRadius = new CornerRadius(14), HorizontalAlignment = Ui.Flip ? HorizontalAlignment.Right : HorizontalAlignment.Left, Cursor = Cursors.Hand,
+                Background = new SolidColorBrush(Theme.Back), BorderBrush = Theme.Track, BorderThickness = new Thickness(1), RenderTransform = new TranslateTransform(Ui.Flip ? -Gone : Gone, 0)
             };
             Ui.Click(b, () => owner.Answer(a));
             b.MouseEnter += (s, e) => Slide(b, 0, 180);
@@ -238,16 +254,16 @@ namespace EdgeDock
             return b;
         }
         // So far to the left that just the icon looks out.
-        static double Rest(Border b) { return -(b.ActualWidth - 12 - 46); }
+        static double Rest(Border b) { return (Ui.Flip ? 1 : -1) * (b.ActualWidth - 12 - 46); }
         static void Slide(Border b, double to, int ms) { b.RenderTransform.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(ms)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }); }
 
         static void Hop(Border b)
         {
-            b.UpdateLayout(); double away = -b.ActualWidth;
+            b.UpdateLayout(); int way = Ui.Flip ? -1 : 1; double away = -way * b.ActualWidth;
             var k = new DoubleAnimationUsingKeyFrames(); IEasingFunction soft = new CubicEase { EasingMode = EasingMode.EaseOut }, fall = new QuadraticEase { EasingMode = EasingMode.EaseIn }, rise = new QuadraticEase { EasingMode = EasingMode.EaseOut };
             Action<double, double, IEasingFunction> to = (s, x, e) => k.KeyFrames.Add(new EasingDoubleKeyFrame(x, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(s)), e));
             to(0, away, null); to(0.32, 0, soft); // out, then three hops, each smaller than the one before
-            double t = 0.55; foreach (double h in new[] { 11, 7, 3.5 }) { to(t, 0, null); to(t + 0.12, h, rise); to(t + 0.26, 0, fall); t += 0.30; }
+            double t = 0.55; foreach (double h in new[] { 11, 7, 3.5 }) { to(t, 0, null); to(t + 0.12, way * h, rise); to(t + 0.26, 0, fall); t += 0.30; }
             to(5.5, 0, null); to(5.85, Rest(b), soft);
             b.RenderTransform.BeginAnimation(TranslateTransform.XProperty, k);
         }

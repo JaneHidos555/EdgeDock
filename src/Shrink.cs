@@ -36,7 +36,8 @@ namespace EdgeDock
             if (g != null && g.Window == window && (DateTime.UtcNow - g.When).TotalSeconds < 2) return g.At;
             if (!Store.C.HideTaskbar) return null; // the taskbar is there: its own answer is right
             var s = WF.Screen.FromHandle(window).Bounds;
-            return new Rectangle(s.Left, s.Top + s.Height / 2 - 20, 40, 40);
+            int at = PanelWindow.Side; if (at >= PanelWindow.AtTop) return new Rectangle(s.Left + s.Width / 2 - 20, at == PanelWindow.AtTop ? s.Top : s.Bottom - 40, 40, 40);
+            return new Rectangle(at == PanelWindow.AtRight ? s.Right - 40 : s.Left, s.Top + s.Height / 2 - 20, 40, 40);
         }
 
         public static void Start()
@@ -56,6 +57,7 @@ namespace EdgeDock
             protected override void WndProc(ref WF.Message m)
             {
                 if (m.Msg == hook && m.WParam.ToInt64() == 1 && m.LParam != IntPtr.Zero) Alerts.Expect(m.LParam); // a new window
+                if (m.Msg == hook && m.LParam != IntPtr.Zero) { long what = m.WParam.ToInt64() & 0xFFFF; if (what == 1 || what == 2 || what == 4 || what == 0x8004) Alerts.Stir(m.LParam, what == 4 || what == 0x8004); } // opened, put away, in front
                 if (m.Msg == hook && (m.WParam.ToInt64() & 0xFFFF) == 0x8006 && m.LParam != IntPtr.Zero) Alerts.Flash(m.LParam); // the button of a window blinks
                 if (m.Msg == hook && (m.WParam.ToInt64() & 0x7FFF) == GetMinRect && m.LParam != IntPtr.Zero)
                     try
