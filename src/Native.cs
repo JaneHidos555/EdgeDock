@@ -118,7 +118,8 @@ namespace EdgeDock
         public static void Activate(IntPtr h)
         {
             if (!IsWindow(h)) return;
-            if (IsIconic(h)) ShowWindow(h, 9);
+            // The window of a program that runs as administrator may not be shown again directly, but it may be asked to do it itself.
+            if (IsIconic(h)) { ShowWindow(h, 9); if (IsIconic(h) && PostMessage(h, 0x112, new IntPtr(0xF120), IntPtr.Zero)) for (int n = 0; n < 30 && IsIconic(h); n++) System.Threading.Thread.Sleep(10); }
             Alerts.Expect(h);
             if (SetForegroundWindow(h) && GetForegroundWindow() == h) return;
             uint pid, me = GetCurrentThreadId(), other = GetWindowThreadProcessId(GetForegroundWindow(), out pid);

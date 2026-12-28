@@ -287,6 +287,7 @@ namespace EdgeDock
             IntPtr front = Native.GetForegroundWindow();
             if (front == hwnd) front = scanner.Front; // the panel itself is being typed in
             if (front != h || Native.IsIconic(h) || !Native.IsWindowEnabled(h) || tab && !(mine ? same : active)) return false;
+            if (!Scanner.OnScreen(h) || (Native.GetWindowLong(h, -20) & 8) != 0 && (Native.GetWindowLong(h, -16) & 0x20000) == 0) return false; // not to be seen although in front, or a note that always stays on top: show it
             Native.Minimize(h); scanner.Wake(); return true;
         }
 

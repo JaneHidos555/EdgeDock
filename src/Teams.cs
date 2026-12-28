@@ -98,6 +98,30 @@ namespace EdgeDock
             if (full) { ShowWindowAsync(h, 3); Until(() => IsZoomed(h), 400); }
         }
         static bool Foremost(IntPtr h) { return GetAncestor(Native.GetForegroundWindow(), 3) == h; }
+        // For a click on a window: it has to be there afterwards. Some do not come to the front when asked, and some lie where nobody can see
+        // them, beyond the edge of the screen (a note that is kept hidden there, or a screen that is no longer plugged in).
+        public static void Bring(IntPtr h)
+        {
+            Native.POINT c; Native.GetCursorPos(out c); Native.Activate(h);
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    if (!Until(() => !Native.IsIconic(h), 700) || Native.IsHungAppWindow(h)) return;
+                    if (!Until(() => Foremost(h), 250)) Raise(new List<IntPtr> { h });
+                    if (OnScreen(h) || Until(() => OnScreen(h), 600) || !Foremost(h)) return; // may be sliding in by itself
+                    Native.RECT r; Native.GetWindowRect(h, out r); var a = WF.Screen.FromPoint(new System.Drawing.Point(c.X, c.Y)).WorkingArea;
+                    Native.SetWindowPos(h, IntPtr.Zero, a.Left + Math.Max(0, (a.Width - (r.R - r.L)) / 2), a.Top + Math.Max(0, (a.Height - (r.B - r.T)) / 2), 0, 0, 0x4015);
+                }
+                catch (Exception e) { Util.Log(e); }
+            });
+        }
+        // Enough of it to be found.
+        internal static bool OnScreen(IntPtr h)
+        {
+            if (Native.IsIconic(h)) return false; var r = Bare(h); int w = Math.Min(24, (r.R - r.L) / 2), t = Math.Min(24, (r.B - r.T) / 2);
+            return WF.Screen.AllScreens.Any(s => { var x = System.Drawing.Rectangle.Intersect(s.Bounds, System.Drawing.Rectangle.FromLTRB(r.L, r.T, Math.Max(r.L, r.R), Math.Max(r.T, r.B))); return x.Width >= w && x.Height >= t; });
+        }
         static void ToFront(IntPtr h) { Native.Activate(h); if (!Until(() => Foremost(h), 200) && !Native.IsHungAppWindow(h)) Raise(new List<IntPtr> { h }); }
 
         // ---------- opening and leafing ----------

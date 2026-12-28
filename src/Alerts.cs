@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using WF = System.Windows.Forms;
@@ -123,11 +124,40 @@ namespace EdgeDock
         }
         void AlertsChanged() { if (shown && !moving) RebuildGrid(); ShowAlerts(); if (lightStrip != null) lightStrip.Dot(); }
 
-        // While the panel is out the icons in it carry a dot instead.
+        // While the panel is out the icons in it carry a dot instead. The island shows them only while its programs are open.
+        bool Dots { get { return shown && !alone && (!Slender || isle == "apps" && !flyShown); } }
+        internal System.Drawing.Rectangle Bar { get { return shown && !alone && Slender ? OnScreen(panel) : System.Drawing.Rectangle.Empty; } }
+        static System.Drawing.Rectangle OnScreen(FrameworkElement e)
+        {
+            if (e == null || !e.IsVisible || e.ActualWidth < 1) return System.Drawing.Rectangle.Empty;
+            var p = e.PointToScreen(new Point()); var q = e.PointToScreen(new Point(e.ActualWidth, e.ActualHeight)); return System.Drawing.Rectangle.FromLTRB((int)p.X, (int)p.Y, (int)q.X, (int)q.Y);
+        }
+        // The colour the island has at its end, which with glass comes from what lies behind it.
+        internal Brush Tone()
+        {
+            var b = panel.Background as ImageBrush; var s = b == null ? null : b.ImageSource as BitmapSource;
+            if (s == null || s.PixelWidth < 40 || s.PixelHeight < 30) return panel.Background is SolidColorBrush ? panel.Background : new SolidColorBrush(Theme.Back);
+            var c = new FormatConvertedBitmap(s, PixelFormats.Bgra32, null, 0); int w = 16, h = 8; var a = new byte[w * h * 4]; c.CopyPixels(new Int32Rect(12, Side == AtTop ? 18 : s.PixelHeight - 26, w, h), a, w * 4, 0);
+            int x = 0, y = 0, z = 0, n = w * h; for (int k = 0; k < a.Length; k += 4) { x += a[k + 2]; y += a[k + 1]; z += a[k]; } return new SolidColorBrush(Color.FromRgb((byte)(x / n), (byte)(y / n), (byte)(z / n)));
+        }
+        // Everything of the panel the cards have to keep clear of.
+        internal List<System.Drawing.Rectangle> Taken()
+        {
+            var l = new List<System.Drawing.Rectangle> { Bar }; if (shown && flyShown) l.Add(OnScreen(flyout)); if (shown) foreach (var v in noteViews) l.Add(OnScreen(v.Card));
+            return l.Where(r => r.Width > 0).ToList();
+        }
+        // The bar of the island, whatever is open: its row and its left and right end. Where it would be while it is away.
+        internal System.Drawing.Rectangle Row(System.Drawing.Rectangle wa, double k)
+        {
+            var b = Bar; int high = (int)((BarH + 2) * k); if (b.Width > 0) return new System.Drawing.Rectangle(b.Left, Side == AtTop ? b.Top : b.Bottom - high, b.Width, high);
+            double w = Slender ? barLong : 0; int mid = wa.Left + (int)(k * (Gap + Math.Max(0, wa.Width / k - 2 * Gap - PanelW) * At + PanelW / 2)), gap = (int)(Gap * k);
+            return new System.Drawing.Rectangle(mid - (int)(w * k / 2), Side == AtTop ? wa.Top + gap : wa.Bottom - gap - high, (int)(w * k), high);
+        }
+        internal static int CardWay { get { return !Flat ? 0 : Side == AtTop ? 1 : -1; } } // at the top and bottom the cards come out beside the island, in one row with it
         void ShowAlerts()
         {
-            var sc = WF.Screen.PrimaryScreen;
-            if (alerts.Count == 0 || Lean || (shown && !alone) || Native.ForegroundIsFullscreen(sc.Bounds)) { if (alertWindow != null) { alertWindow.Close(); alertWindow = null; } return; }
+            var bar = Flat ? Bar : System.Drawing.Rectangle.Empty; var sc = bar.Width > 0 ? WF.Screen.FromRectangle(bar) : WF.Screen.PrimaryScreen;
+            if (alerts.Count == 0 || Lean || Dots || Native.ForegroundIsFullscreen(sc.Bounds)) { if (alertWindow != null) { alertWindow.Close(); alertWindow = null; } return; }
             if (alertWindow == null) alertWindow = new AlertWindow(this);
             alertWindow.Set(alerts, sc.WorkingArea, ScaleOf(sc.WorkingArea));
         }
@@ -206,33 +236,86 @@ namespace EdgeDock
         }
     }
 
-    // The cards at the edge. Each comes out with its name, hops, and after a while only its icon is left.
+    // The cards at the edge, or beside the island at the top or bottom. Each comes out with its name, hops, and after a while only its icon is left.
     public class AlertWindow : Window
     {
-        const double CardH = 46, Gone = -300; const int Most = 4;
+        const double CardH = 46, Gone = -300; const int Most = 4; readonly int low = PanelWindow.CardWay;
         readonly PanelWindow owner; readonly IntPtr hwnd; readonly StackPanel all = new StackPanel(); readonly Dictionary<Alert, Border> cards = new Dictionary<Alert, Border>();
 
         public AlertWindow(PanelWindow panel)
         {
             owner = panel; WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = null; ShowInTaskbar = false; ShowActivated = false; Topmost = true; ResizeMode = ResizeMode.NoResize;
-            Title = "Portside"; FontFamily = Theme.Font; UseLayoutRounding = true; Content = all; Width = 300; Height = 10;
+            Title = "Portside"; FontFamily = Theme.Font; UseLayoutRounding = true; Content = all; Width = 300; Height = 10; if (low != 0) { all.Orientation = Orientation.Horizontal; all.HorizontalAlignment = HorizontalAlignment.Right; }
             hwnd = new WindowInteropHelper(this).EnsureHandle();
             Native.SetWindowLong(hwnd, -20, Native.GetWindowLong(hwnd, -20) | 0x08000000 | 0x80); // never takes the keyboard away
         }
 
         public void Set(List<Alert> list, System.Drawing.Rectangle area, double scale)
         {
-            var now = list.Take(Most).ToList();
-            foreach (var a in cards.Keys.Except(now).ToList()) { all.Children.Remove(cards[a]); cards.Remove(a); }
+            var now = list.Take(Most).ToList(); screen = area; size = scale;
+            foreach (var a in cards.Keys.Except(now).ToList()) { full.Remove(cards[a]); all.Children.Remove(cards[a]); cards.Remove(a); }
             var fresh = now.Where(a => !cards.ContainsKey(a)).ToList();
-            foreach (var a in fresh) { var c = Card(a); cards[a] = c; all.Children.Add(c); }
-            Height = Math.Max(1, cards.Count) * (CardH + 8) + 8;
+            foreach (var a in fresh) { var c = low != 0 ? Pill(a) : Card(a); cards[a] = c; if (low != 0 && !right) all.Children.Insert(0, c); else all.Children.Add(c); } // the oldest next to the island
+            if (low != 0) { Height = CardH + 8; Width = Math.Max(1, cards.Count) * 250; } else Height = Math.Max(1, cards.Count) * (CardH + 8) + 8;
             Func<int> x = () => { Native.RECT r; Native.GetWindowRect(hwnd, out r); return Ui.Flip ? area.Right - (r.R - r.L) : area.Left; };
             Native.SetWindowPos(hwnd, IntPtr.Zero, x(), area.Top, 0, 0, 0x15);
             Letters.Apply(this, scale); Screens.Fit(this, hwnd, scale);
-            Native.SetWindowPos(hwnd, new IntPtr(-1), x(), area.Top + (int)((area.Height - Height * scale) / 2), 0, 0, 0x11);
+            int left = x(), high = (int)(Height * scale), top = area.Top + (area.Height - high) / 2, gap = (int)(8 * scale); var bar = owner.Bar;
+            if (low != 0) Beside(area, (int)(Width * scale), high, gap, ref left, ref top);
+            else if (bar.Width > 0 && bar.IntersectsWith(new System.Drawing.Rectangle(left, top, (int)(Width * scale), high))) top = bar.Bottom + gap + high <= area.Bottom ? bar.Bottom + gap : Math.Max(area.Top, bar.Top - gap - high); // beside the island
+            Native.SetWindowPos(hwnd, new IntPtr(-1), left, top, 0, 0, 0x11);
             if (!IsVisible) Show();
-            foreach (var a in fresh) Hop(cards[a]);
+            foreach (var a in fresh) if (low != 0) Drop(cards[a]); else Hop(cards[a]);
+        }
+
+        // What the panel opens or closes moves the cards at once, not only with the next look at them.
+        System.Drawing.Rectangle screen; double size = 1;
+        public void Follow()
+        {
+            if (low == 0 || cards.Count == 0 || screen.Width == 0) return; Native.RECT r; Native.GetWindowRect(hwnd, out r); int left = r.L, top = r.T;
+            Beside(screen, (int)(Width * size), (int)(Height * size), (int)(8 * size), ref left, ref top); if (left != r.L || top != r.T) Native.SetWindowPos(hwnd, IntPtr.Zero, left, top, 0, 0, 0x15);
+        }
+
+        // Left of the island, in one row with it, and past whatever it has opened there. On its right if there is no room.
+        bool right; readonly Dictionary<Border, double> full = new Dictionary<Border, double>();
+        void Beside(System.Drawing.Rectangle area, int wide, int high, int gap, ref int left, ref int top)
+        {
+            var row = owner.Row(area, size); var taken = owner.Taken(); taken.Add(row); int y = row.Top + (row.Height - high) / 2, need = cards.Values.Sum(c => (int)((full[c] + 8) * size)); int l = row.Left, r = row.Right;
+            foreach (var x in taken.Where(q => q.Top < y + high && q.Bottom > y)) { l = Math.Min(l, x.Left); r = Math.Max(r, x.Right); }
+            bool turn = l - gap - need < area.Left && r + gap + need <= area.Right;
+            if (turn != right) { right = turn; all.HorizontalAlignment = right ? HorizontalAlignment.Left : HorizontalAlignment.Right; var list = all.Children.Cast<UIElement>().Reverse().ToList(); all.Children.Clear(); foreach (var c in list) all.Children.Add(c); }
+            left = right ? r + gap / 2 : l - gap / 2 - wide; top = y;
+        }
+
+        // The card beside the island. Later on it is small, next to it.
+        Border Pill(Alert a)
+        {
+            var icon = owner.FaceFor(a, 26);  DockPanel.SetDock(icon, Dock.Left);
+            var t = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) }; var name = Ui.Text(a.Name, 13, Theme.Text, true); name.MaxWidth = 190; t.Children.Add(name); t.Children.Add(Ui.Text(a.Tray != null ? "有新消息" : "有新提醒", 11.5, Theme.Sub));
+            var d = new DockPanel(); d.Children.Add(icon); d.Children.Add(t);
+            var b = new Border
+            {
+                Child = d, Tag = t, Height = CardH, Padding = new Thickness(9, 0, 9, 0), Margin = new Thickness(4), CornerRadius = new CornerRadius(16), Cursor = Cursors.Hand,
+                Background = owner.Tone(), BorderBrush = Theme.Track, BorderThickness = new Thickness(1), RenderTransform = new TranslateTransform(right ? -60 : 60, 0), Opacity = 0
+            };
+            b.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); double most = full[b] = Math.Ceiling(b.DesiredSize.Width) - 2; b.Width = most;
+            Ui.Click(b, () => owner.Answer(a));
+            b.MouseEnter += (s, e) => Wide(b, most, 0, 180); b.MouseLeave += (s, e) => Wide(b, CardH, 0, 260);
+            b.MouseRightButtonUp += (s, e) => { e.Handled = true; Native.SetForegroundWindow(hwnd); var m = owner.AlertMenu(a); m.PlacementTarget = b; m.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint; m.IsOpen = true; };
+            return b;
+        }
+        static void Wide(Border b, double to, double wait, int ms)
+        {
+            var soft = new CubicEase { EasingMode = EasingMode.EaseOut }; var at = TimeSpan.FromSeconds(wait);
+            b.BeginAnimation(WidthProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(ms)) { EasingFunction = soft, BeginTime = at }); ((UIElement)b.Tag).BeginAnimation(OpacityProperty, new DoubleAnimation(to > CardH ? 1 : 0, TimeSpan.FromMilliseconds(ms)) { BeginTime = at });
+        }
+        void Drop(Border b)
+        {
+            var k = new DoubleAnimationUsingKeyFrames(); IEasingFunction soft = new CubicEase { EasingMode = EasingMode.EaseOut }, fall = new QuadraticEase { EasingMode = EasingMode.EaseIn }, rise = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+            Action<double, double, IEasingFunction> to = (s, y, e) => k.KeyFrames.Add(new EasingDoubleKeyFrame(y, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(s)), e));
+            int way = right ? 1 : -1; to(0, -way * 60, null); to(0.32, 0, soft); double t = 0.55; foreach (double h in new[] { 5, 3.5, 2 }) { to(t, 0, null); to(t + 0.12, way * h, rise); to(t + 0.26, 0, fall); t += 0.30; }
+            b.RenderTransform.BeginAnimation(TranslateTransform.XProperty, k); b.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
+            if (!b.IsMouseOver) Wide(b, CardH, 5.5, 350);
         }
 
         Border Card(Alert a)

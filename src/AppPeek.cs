@@ -118,7 +118,7 @@ namespace EdgeDock
         void ShowAppPeek(int left, int middle, List<Row> rows)
         {
             string key = "app:" + peekApp.Key;
-            peek.ShowApp(key, rows, left, middle, area, scale, r => { EndPeek(); Native.Activate(r.Window); Leave(); },
+            peek.ShowApp(key, rows, left, middle, area, scale, r => { EndPeek(); Scanner.Bring(r.Window); Leave(); },
                 r => { CloseWindow(r); ShowAppPeek(left, middle, rows.Where(x => x != r).ToList()); });
         }
     }

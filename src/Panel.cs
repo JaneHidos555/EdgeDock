@@ -129,16 +129,24 @@ namespace EdgeDock
             visited = false;
         }
 
+        bool wasIn; static readonly int[] IsleWaits = { 1000, 350, 2500 }; // wasIn: the mouse has been on it since something was opened
         bool visited; // after a short touch the mouse may already be elsewhere: leave time to come back
         void Poll()
         {
             if (!shown) return;
+            if (alertWindow != null) alertWindow.Follow();
             Native.POINT c; Native.GetCursorPos(out c);
             var now = DateTime.UtcNow;
             bool inside = Hit(panel, c) || NoteHit(c) || (flyShown && Hit(flyout, c)) || (peek != null && peek.Under(c));
-            if (inside) { entered = visited = true; outSince = null; return; }
+            if (inside) { entered = visited = wasIn = true; outSince = null; return; }
             if (alone && settingsOpen) { outSince = null; if (hold == 0 && SettingsLeft(c)) HidePanel(); return; }
             if (Native.GetAsyncKeyState(1) < 0 && !Native.IsOwn(c)) foreach (var m in menus.ToArray()) m.IsOpen = false; // clicked somewhere else
+            if (pinned && wasIn && Slender && Store.C.IsleBack != 3 && hold == 0 && !moving && !Typing() && !settingsOpen && (isle != "" || flyShown) && Native.GetAsyncKeyState(1) >= 0)
+            {
+                if (outSince == null) outSince = now;
+                if ((now - outSince.Value).TotalMilliseconds > IsleWaits[Store.C.IsleBack < 0 || Store.C.IsleBack > 2 ? 0 : Store.C.IsleBack]) { outSince = null; if (isle != "") ShowIsle(""); else CloseFlyout(); }
+                return;
+            }
             if (pinned || hold > 0 || Typing()) { outSince = null; return; }
             if (outSince == null) outSince = now;
             if ((now - outSince.Value).TotalMilliseconds > (!entered ? 4000 : visited ? Store.C.HideDelay : Math.Max(1200, Store.C.HideDelay))) HidePanel();
@@ -568,7 +576,7 @@ namespace EdgeDock
                     // A click on the app already in front moves on to its next window, or puts away the only one.
                     if (run.Windows.Count == 1 && PutAway(run.Windows[0], "w" + run.Windows[0], true)) { Leave(); return; }
                     int i = run.Windows.IndexOf(Native.GetForegroundWindow());
-                    Native.Activate(i == 0 && run.Windows.Count > 1 ? run.Windows[run.Windows.Count - 1] : run.Windows[0]);
+                    Scanner.Bring(i == 0 && run.Windows.Count > 1 ? run.Windows[run.Windows.Count - 1] : run.Windows[0]);
                 }
                 else launch();
                 Leave();
@@ -934,7 +942,7 @@ namespace EdgeDock
         }
 
         void OpenFlyout(UIElement box, bool opening)
-        {
+        { if (opening) wasIn = false;
             // A transparent fill makes the whole flyout accept drops.
             EndShift(); Remember(); HoldOld(); if (flyItem == null || skinFor != null) WatchFolder(null);
             var frame = new Border { Background = Brushes.Transparent, Child = box };

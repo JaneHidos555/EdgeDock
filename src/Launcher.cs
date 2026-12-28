@@ -348,7 +348,7 @@ namespace EdgeDock
         // From the shortcut: straight to typing, wherever the panel is.
         void Launch()
         {
-            if (shown && launchOpen) { if (hold == 0) HidePanel(); return; } if (alone) { entered = false; outSince = null; } // the mouse may be anywhere
+            wasIn = false; if (shown && launchOpen) { if (hold == 0) HidePanel(); return; } if (alone) { entered = false; outSince = null; } // the mouse may be anywhere
             if (!shown)
             {
                 Native.POINT c; Native.GetCursorPos(out c);

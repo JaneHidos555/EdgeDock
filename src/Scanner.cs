@@ -160,7 +160,7 @@ namespace EdgeDock
                 {
                     IntPtr h = w.H;
                     string key = w.Proc == "explorer" ? "win:explorer|" + w.Title : "win:" + Util.AppKey(w.Exe, w.Aumid);
-                    other.Rows.Add(new Row { Title = w.Title, Key = key, Id = "w" + h, Window = h, Peek = h, Shot = "w" + h, Ai = w.Proc == "claude" || w.Proc == "chatgpt", Icon = icon, App = Util.AppKey(w.Exe, w.Aumid), Active = h == lastFg, Open = () => Native.Activate(h) });
+                    other.Rows.Add(new Row { Title = w.Title, Key = key, Id = "w" + h, Window = h, Peek = h, Shot = "w" + h, Ai = w.Proc == "claude" || w.Proc == "chatgpt", Icon = icon, App = Util.AppKey(w.Exe, w.Aumid), Active = h == lastFg, Open = () => Bring(h) });
                 }
             }
             if (other.Rows.Count > 0) s.Sections.Add(other);

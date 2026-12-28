@@ -52,6 +52,7 @@ namespace EdgeDock
         public int IsleWidth, IsleHeight;                    // the island, 0: the usual size
         public int FlatLook, FlatWidth, FlatHeight;          // at the top or bottom: 0 cards, 1 island, 2 drawer; no size: the usual one
         public bool IsleClick;                               // the island opens its parts only with a click, not when the mouse rests on them
+        public int IsleBack;                                 // kept on the screen, what was opened goes back when the mouse leaves: 0 after a moment, 1 at once, 2 later, 3 never
         public int IsleWins, ListWins = 2;                   // how open windows are shown in the island and elsewhere: 0 tiles, 1 icons, 2 groups
         public List<string> TileOrder = new List<string>();  // programs keep their places there
         public double SideAt = 0.5;                          // and where along it: 0 one end, 1 the other

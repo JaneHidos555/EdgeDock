@@ -258,7 +258,7 @@ namespace EdgeDock
         {
             if (!Slender || isle == id) return;
             if (flyShown) CloseFlyout();
-            isle = id; tileApp = null;
+            isle = id; tileApp = null; wasIn = false;
             Swell(() =>
             {
                 if (Tiled) DrawTiles();
@@ -267,6 +267,7 @@ namespace EdgeDock
                 foreach (var x in isleTabs.Values.ToList()) { int n = row.Children.IndexOf(x); var q = ((string)x.Tag).Split('|'); row.Children.RemoveAt(n); row.Children.Insert(n, IsleTab(q[0], q[1], q[2])); }
                 Refit(); Sizes(Here0);
             });
+            ShowAlerts();
             if (Moves && shown && !moving && isle != "") Arrive(isles[isle], Side == AtTop ? -14 : 14, true, 260);
         }
 

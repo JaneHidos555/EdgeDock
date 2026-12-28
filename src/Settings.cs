@@ -123,6 +123,11 @@ namespace EdgeDock
             g = Group(p);
             Toggle(g, "点开东西后马上收起", c.QuickClose, v => { c.QuickClose = v; Store.Save(); ShowSettings(); }, c.QuickClose ? null : "现在点完会留着，鼠标移开才收起。");
             Choice(g, "收起速度", new[] { "快", "中", "慢" }, Index(HideDelays, c.HideDelay), i => { c.HideDelay = HideDelays[i]; Changed(); });
+            if (Slender)
+            {
+                var ways = new[] { 1, 0, 2, 3 }; Choice(g, "固定小岛后自动收回", new[] { "快", "中", "慢", "关" }, Math.Max(0, Array.IndexOf(ways, c.IsleBack)), i => { c.IsleBack = ways[i]; Changed(); });
+                var how = Note("鼠标移开后，展开的内容自己收回，小岛还留在屏幕上。"); how.Margin = new Thickness(9, 0, 9, 9); g.Children.Add(how);
+            }
         }
 
         void MotionPage(Panel p)

@@ -202,7 +202,7 @@ namespace EdgeDock
         }
         void FillStripPeek(string key, List<Row> l, int left, int middle, System.Drawing.Rectangle wa)
         {
-            peek.ShowApp(key, l, left, middle, wa, ScaleOf(wa), r => { EndPeek(); Native.Activate(r.Window); }, r => { CloseWindow(r); FillStripPeek(key, l.Where(x => x != r).ToList(), left, middle, wa); });
+            peek.ShowApp(key, l, left, middle, wa, ScaleOf(wa), r => { EndPeek(); Scanner.Bring(r.Window); }, r => { CloseWindow(r); FillStripPeek(key, l.Where(x => x != r).ToList(), left, middle, wa); });
         }
 
         // Beside the strip, not under it.
