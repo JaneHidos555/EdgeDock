@@ -1,4 +1,4 @@
-# Builds Portside.exe with the C# compiler that ships with Windows. Nothing to install.
+﻿# Builds Portside.exe with the C# compiler that ships with Windows. Nothing to install.
 # -Win7 makes the version for Windows 7: without the parts that system does not have.
 param([string]$Out = "$PSScriptRoot\Portside.exe", [switch]$Win7)
 $ErrorActionPreference = 'Stop'
@@ -32,7 +32,7 @@ if (-not (Test-Path $ico)) {
 }
 
 $refs = @(
-    'System.dll', 'System.Core.dll', 'System.IO.Compression.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Web.Extensions.dll', 'System.Management.dll', 'System.Xaml.dll', 'Microsoft.CSharp.dll',
+    'System.dll', 'System.Core.dll', 'System.IO.Compression.dll', 'System.Drawing.dll', 'System.Data.dll', 'System.Windows.Forms.dll', 'System.Web.Extensions.dll', 'System.Management.dll', 'System.Xaml.dll', 'Microsoft.CSharp.dll',
     'System.Runtime.dll', 'System.Threading.Tasks.dll', 'System.Runtime.WindowsRuntime.dll', 'System.Runtime.InteropServices.WindowsRuntime.dll',
     'WPF\WindowsBase.dll', 'WPF\PresentationCore.dll', 'WPF\PresentationFramework.dll', 'WPF\UIAutomationClient.dll', 'WPF\UIAutomationTypes.dll'
 ) | ForEach-Object { "/r:$fw\$_" }
