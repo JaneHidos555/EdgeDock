@@ -222,6 +222,7 @@ namespace EdgeDock
                 finally { Native.CloseHandle(p); }
                 return true;
             }, IntPtr.Zero);
+            for (int n = r.Count - 1; n >= 0; n--) if (!Floats(r[n].H)) Recall.Saw(r[n].Exe, r[n].H);
             return r;
         }
 

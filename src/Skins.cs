@@ -14,7 +14,27 @@ namespace EdgeDock
     {
         ShelfItem skinFor; // whose look the flyout is showing
         static readonly string[] Tints = { "#F5B83D", "#F2874B", "#E5605E", "#E67FA5", "#9C7BD8", "#5B8DEF", "#38A9C9", "#3FAE7A", "#8DB84A", "#A98467", "#7D8794", "#3B3F46" };
-        static readonly string[] Signs = { "\uE8A5", "\uE82D", "\uE7BE", "\uE70F", "\uE8B9", "\uE714", "\uE8D6", "\uE943", "\uE896", "\uE74E", "\uE821", "\uE80F", "\uE77B", "\uE716", "\uE8BD", "\uE715", "\uE787", "\uE734", "\uEB51", "\uE7FC", "\uE719", "\uE9D9", "\uE8C7", "\uE72E" };
+        static readonly string[][] Signs =
+        {
+            new[] { "学习和工作", "\uE8A5", "\uE82D", "\uE7BE", "\uE70F", "\uE943", "\uE9D9", "\uE8EF", "\uE787", "\uE8FD", "\uE9D2", "\uE821", "\uE8F1", "\uE74E", "\uE896", "\uE72E", "\uE8EC" },
+            new[] { "生活", "\uE80F", "\uE77B", "\uE716", "\uE8BD", "\uE715", "\uEB51", "\uE734", "\uE719", "\uE8C7", "\uE709", "\uE804", "\uE706", "\uE708", "\uE774", "\uE707", "\uE7C1" },
+            new[] { "影音和游戏", "\uE8B9", "\uE722", "\uE714", "\uE8D6", "\uE7F6", "\uE720", "\uE7FC", "\uE790" }
+        };
+        static GlyphTypeface signFace; static bool signTried;
+        // The font for Windows 7 has not all of them.
+        static bool HasSign(string s) { if (!signTried) { signTried = true; new Typeface(Theme.Icons, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal).TryGetGlyphTypeface(out signFace); } return signFace == null || signFace.CharacterToGlyphMap.ContainsKey(s[0]); }
+
+        static bool Labelled { get { return Store.C.ShelfNames || Slender; } }
+        static void Label(bool on) { Store.C.ShelfNames = on; }
+        static bool AsFolder(ShelfItem it) { return it.IsGroup || it.Path != null && Directory.Exists(it.Path); }
+        static string Caption(ShelfItem it)
+        {
+            if (IsApp(it) || !AsFolder(it)) return it.Title;
+            string known = it.IsGroup || !string.IsNullOrEmpty(it.Name) ? null : Known.FirstOrDefault(x => x.StartsWith(it.Title + "|", StringComparison.OrdinalIgnoreCase));
+            return known == null ? it.Title : known.Split((char)124)[1];
+        }
+
+        static readonly string[] Known = { "Downloads|下载", "Desktop|桌面", "Documents|文档", "Pictures|图片", "Music|音乐", "Videos|视频" };
 
         // Programs can have such a look too. Only a colour: their own icon on a coloured plate, so that three alike can be told apart.
         static bool IsApp(ShelfItem it) { return Store.C.Faces.ContainsValue(it); }
@@ -58,29 +78,8 @@ namespace EdgeDock
             Color c;
             try { c = (Color)ColorConverter.ConvertFromString(it.Tint ?? Tints[0]); } catch (FormatException) { c = Colors.Goldenrod; }
             bool folder = it.IsGroup || Directory.Exists(it.Path);
-            var g = new Grid { Width = 48, Height = 48 };
-            if (folder)
-            {
-                g.Children.Add(new System.Windows.Shapes.Path { Data = Geometry.Parse("M4,13 A4,4 0 0 1 8,9 H18 L22.5,13.5 H40 A4,4 0 0 1 44,17.5 V30 H4 Z"), Fill = new SolidColorBrush(Mix(c, Colors.Black, 0.2)) });
-                g.Children.Add(new System.Windows.Shapes.Path { Data = Geometry.Parse("M4,21 A3,3 0 0 1 7,18 H41 A3,3 0 0 1 44,21 V37 A4,4 0 0 1 40,41 H8 A4,4 0 0 1 4,37 Z"), Fill = new LinearGradientBrush(Mix(c, Colors.White, 0.22), c, 90) });
-            }
-            else g.Children.Add(new Border { Margin = new Thickness(5), CornerRadius = new CornerRadius(10), Background = new LinearGradientBrush(Mix(c, Colors.White, 0.22), c, 90) });
-            if (it.Sign == null && IsApp(it))
-            {
-                var i = Ui.Img(27); Icons.Shell(i, it.Path); g.Children.Add(i);
-            }
-            if (it.Sign != null)
-            {
-                bool glyph = it.Sign.Length == 1 && it.Sign[0] >= '\uE000' && it.Sign[0] <= '\uF8FF';
-                var ink = 0.3 * c.R + 0.59 * c.G + 0.11 * c.B > 175 ? new SolidColorBrush(Mix(c, Colors.Black, 0.68)) : Brushes.White;
-                int n = new System.Globalization.StringInfo(it.Sign).LengthInTextElements;
-                g.Children.Add(new TextBlock
-                {
-                    Text = it.Sign, FontFamily = glyph ? Theme.Icons : Theme.Font, FontSize = glyph ? 17 : n == 1 ? 18 : n == 2 ? 14.5 : 10.5, FontWeight = glyph ? FontWeights.Normal : FontWeights.Bold, Foreground = ink,
-                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, folder ? 11 : 0, 0, 0)
-                });
-            }
-            return new Viewbox { Width = size, Height = size, Child = g };
+            var pane = GlassIcon.Plain(c, it.Sign, folder, size, K); if (it.Sign != null || !IsApp(it)) return pane;
+            var own = Ui.Img(size * 0.56); Icons.Shell(own, it.Path); own.HorizontalAlignment = HorizontalAlignment.Center; own.VerticalAlignment = VerticalAlignment.Center; var on = new Grid { Width = size, Height = size }; on.Children.Add(pane); on.Children.Add(own); return on;
         }
         static Color Mix(Color a, Color b, double t) { return Color.FromRgb((byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t)); }
 
@@ -95,34 +94,43 @@ namespace EdgeDock
             Action done = SaveShelf;
             if (app) done = () => { Store.Save(); signature = null; Apply(snap); ShowSkin(it); };
 
-            var show = new StackPanel { Margin = new Thickness(0, 6, 0, 2) };
-            var face = Face(it, 76); face.HorizontalAlignment = HorizontalAlignment.Center; show.Children.Add(face);
-            var title = Ui.Text(it.Title, 13, Theme.Text, true); title.HorizontalAlignment = HorizontalAlignment.Center; title.Margin = new Thickness(8, 8, 8, 0); show.Children.Add(title);
-            p.Children.Add(show);
+            string tint = it.Tint ?? Tints[0]; Color now; try { now = (Color)ColorConverter.ConvertFromString(tint); } catch (FormatException) { now = Colors.Goldenrod; }
 
+            // How it will look, on a little of its own colour.
+            var show = new StackPanel { Margin = new Thickness(0, 14, 0, 14) };
+            var face = Face(it, 84); face.HorizontalAlignment = HorizontalAlignment.Center; show.Children.Add(face);
+            var title = Ui.Text(Caption(it), 14, Theme.Text, true); title.HorizontalAlignment = HorizontalAlignment.Center; title.Margin = new Thickness(8, 6, 8, 0); show.Children.Add(title);
+            byte haze = (byte)(Theme.Dark ? 46 : 54); p.Children.Add(new Border { Margin = new Thickness(0, 4, 0, 0), CornerRadius = new CornerRadius(16), Child = show, Background = new LinearGradientBrush(Color.FromArgb(haze, now.R, now.G, now.B), Color.FromArgb((byte)(haze / 4), now.R, now.G, now.B), 90) });
+
+            // Every colour as the thing itself.
             Heading(p, "颜色");
-            var row = new WrapPanel { Margin = new Thickness(6, 6, 0, 6) };
+            var colours = new System.Windows.Controls.Primitives.UniformGrid { Columns = 6, Margin = new Thickness(6) };
             foreach (string x in Tints)
             {
-                string t = x; bool on = t == it.Tint;
-                var dot = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(15), Background = (Brush)new BrushConverter().ConvertFromString(t), Child = on ? Ui.Glyph("\uE73E", 13, Brushes.White) : null };
-                var b = new Border { Width = 38, Height = 38, CornerRadius = new CornerRadius(19), BorderThickness = new Thickness(2), BorderBrush = on ? Theme.Accent : Brushes.Transparent, Child = dot, Margin = new Thickness(3), Background = Brushes.Transparent, Cursor = Cursors.Hand };
+                string t = x; bool on = t == it.Tint; var c = (Color)ColorConverter.ConvertFromString(t);
+                FrameworkElement look = GlassIcon.Plain(c, null, AsFolder(it) && !app, 34, K);
+                look.HorizontalAlignment = HorizontalAlignment.Center; look.VerticalAlignment = VerticalAlignment.Center;
+                var b = Ui.Hoverable(look, 12, on ? Theme.Active : null); b.Height = 48; b.Margin = new Thickness(2); b.BorderThickness = new Thickness(1.5); b.BorderBrush = on ? Theme.Accent : Brushes.Transparent; b.Tag = "tint:" + t;
                 Ui.Click(b, () => { DropPicture(it); it.Tint = t; done(); });
-                row.Children.Add(b);
+                colours.Children.Add(b);
             }
-            Group(p).Children.Add(row);
+            Group(p).Children.Add(colours);
 
-            Heading(p, "符号");
-            row = new WrapPanel { Margin = new Thickness(3, 4, 0, 4) };
-            foreach (string x in Signs)
+            Heading(p, "符号"); var card = Group(p); var fill = new LinearGradientBrush(Mix(now, Colors.White, 0.2), now, 90); bool pale = 0.3 * now.R + 0.59 * now.G + 0.11 * now.B > 175;
+            foreach (var set in Signs)
             {
-                string t = x; bool on = t == it.Sign;
-                var b = Ui.Hoverable(Ui.Glyph(t, 17, on ? Theme.Accent : Theme.Text), 10, on ? Theme.Active : null);
-                b.Width = b.Height = 38; b.Margin = new Thickness(1.2);
-                Ui.Click(b, () => { DropPicture(it); it.Sign = on ? null : t; done(); }); // a second click takes it off
-                row.Children.Add(b);
+                var head2 = Ui.Text(set[0], 11.5, Theme.Sub); head2.Margin = new Thickness(12, set == Signs[0] ? 9 : 5, 0, 2); card.Children.Add(head2);
+                var many = new System.Windows.Controls.Primitives.UniformGrid { Columns = 8, Margin = new Thickness(6, 0, 6, set == Signs[Signs.Length - 1] ? 8 : 2) };
+                foreach (string x in set.Skip(1).Where(HasSign))
+                {
+                    string t = x; bool on = t == it.Sign;
+                    var b = Ui.Hoverable(Ui.Glyph(t, 17, on ? pale ? new SolidColorBrush(Mix(now, Colors.Black, 0.62)) : Brushes.White : Theme.Text), 11, on ? fill : null); b.Height = 38; b.Margin = new Thickness(1.5); b.Tag = "sign:" + t;
+                    // A second click takes it off.
+                    Ui.Click(b, () => { DropPicture(it); it.Sign = on ? null : t; done(); });
+                    many.Children.Add(b);
+                }
+                card.Children.Add(many);
             }
-            Group(p).Children.Add(row);
 
             Heading(p, "自己来");
             var g = Group(p);
@@ -140,7 +148,7 @@ namespace EdgeDock
             }));
             if (!it.IsGroup && !app) Link(g, "\uE8AC", "改显示的名字…", () => RenameShelf(it));
             if (Dressed(it)) Link(g, "\uE72C", "恢复原来的图标", () => { DropPicture(it); it.Tint = it.Sign = null; done(); });
-            if (!app) Toggle(g, "图标下面显示名字", Store.C.ShelfNames, v => { Store.C.ShelfNames = v; done(); });
+            if (!app) Toggle(g, "文件架图标显示名字", Labelled, v => { Label(v); done(); });
 
             var head = new DockPanel { Margin = new Thickness(18, 14, 12, 4) };
             var close = Ui.Button("\uE711", "关闭", CloseFlyout, 30, 12); DockPanel.SetDock(close, Dock.Right);
@@ -156,7 +164,7 @@ namespace EdgeDock
         {
             Held(() =>
             {
-                var r = Ui.Ask("显示的名字", new[] { "只改这里的显示，不改文件夹本身；留空就恢复原名" }, new[] { it.Title });
+                var r = Ui.Ask("显示的名字", new[] { "只改这里的显示，不改文件夹本身；留空就恢复原名" }, new[] { Caption(it) });
                 if (r == null) return;
                 it.Name = r[0].Length == 0 || r[0] == Util.FileTitle(it.Path) ? null : r[0]; SaveShelf();
             });

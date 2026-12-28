@@ -148,7 +148,9 @@ namespace EdgeDock
             var g = new OwnGroup { Id = "own:" + Guid.NewGuid().ToString("N"), Name = name };
             Store.C.Groups.Add(g);
             Store.C.SectionOrder = new[] { g.Id }.Concat(Store.C.SectionOrder.Union(views.Select(v => v.Id))).ToList(); // new ones start at the top
-            Store.Save(); Redraw(); sectionScroll.ScrollToTop();
+            var c = Store.C;
+            if (!Listed) { c.FlatWins = true; if (c.FlatWidth > 0) c.FlatWidth = Math.Min(MaxFlat, c.FlatWidth + 10 + (int)Math.Max(232, Math.Round(c.FlatWidth * (FlatLook == 2 ? 0.38 : 0.3)))); Store.Save(); Relayout(); } // the list it belongs to was switched off
+            Store.Save(); Redraw(); if (Slender && isle != "wins") ShowIsle("wins"); sectionScroll.ScrollToTop();
         }
 
         // ---------- drawing ----------
@@ -169,13 +171,13 @@ namespace EdgeDock
             var button = Ui.Hoverable(add, 8); button.Padding = new Thickness(0, 6, 0, 7); button.Margin = new Thickness(0, 4, 0, 0);
             Ui.Click(button, NewGroup); var foot = new StackPanel(); foot.Children.Add(SpaceFoot());
             if (Flat && !Isle) { } // elsewhere
-            else if (Store.C.Hidden.Contains("spaces")) { if (!Tiled) foot.Children.Add(button); }
+            else if (Store.C.Hidden.Contains("spaces")) foot.Children.Add(button);
             else
             {
                 var set = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
                 var mark = Ui.Glyph("\uE737", 12, Theme.Sub); mark.Margin = new Thickness(0, 0, 7, 0); set.Children.Add(mark); set.Children.Add(Ui.Text("工作区", 12, Theme.Sub));
                 var door = Ui.Hoverable(set, 8); door.Padding = button.Padding; door.Margin = button.Margin; Ui.Tip(door, "保存一组窗口，一键恢复", PlacementMode.Top); Ui.Click(door, ToggleSpaces);
-                var two = new UniformGrid { Columns = Tiled ? 1 : 2 }; if (!Tiled) two.Children.Add(button); two.Children.Add(door); // a new group would not be seen among tiles
+                var two = new UniformGrid { Columns = 2 }; two.Children.Add(button); two.Children.Add(door);
                  foot.Children.Add(two);
             }
 
@@ -407,6 +409,7 @@ namespace EdgeDock
         DropSpot Allowed(DragEventArgs e)
         {
             var d = FindDrop(e.GetPosition(sections));
+            if (d != null && d.Sec.Id == "tiles") return null; // only the groups above them take something
             if (d == null || dragItem is SecDrag) return d;
             var row = dragItem as RowDrag;
             if (row != null) return CanDrop(row, d.Sec) ? d : null;
@@ -415,7 +418,6 @@ namespace EdgeDock
 
         void DragOverSections(DragEventArgs e)
         {
-            if (Tiled) { Spring(null, null); e.Effects = DragDropEffects.None; return; } // the tiles look after themselves
             double y = e.GetPosition(sectionScroll).Y;
             if (y < 26) sectionScroll.ScrollToVerticalOffset(sectionScroll.VerticalOffset - 9);
             else if (y > sectionScroll.ActualHeight - 26) sectionScroll.ScrollToVerticalOffset(sectionScroll.VerticalOffset + 9);
@@ -430,7 +432,6 @@ namespace EdgeDock
 
         void DropOnSections(DragEventArgs e)
         {
-            if (Tiled) { EndDragOver(); return; }
             if (DropOnRow(e)) return;
             var d = Allowed(e);
             if (d == null) return;

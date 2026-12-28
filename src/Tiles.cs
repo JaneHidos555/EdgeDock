@@ -27,7 +27,7 @@ namespace EdgeDock
         {
             var homes = new Dictionary<string, Section>(); foreach (var s in snap.Sections) homes[s.Title] = s;
             var all = new List<Prog>();
-            foreach (var v in views.OrderBy(x => x.Own != null ? 0 : 1)) // those in groups come first, in the order of the groups
+            foreach (var v in views.Where(x => x.Own == null)) // the groups are lists of their own, above
                 foreach (var r in v.Rows)
                 {
                     Section home; if (r.Home == null || !homes.TryGetValue(r.Home, out home)) home = null;
@@ -58,7 +58,7 @@ namespace EdgeDock
         // Fills the list. Called with every new state, so whatever is shown stays shown.
         void DrawTiles()
         {
-            sections.Children.Clear();
+            sections.Children.Clear(); foreach (var v in views) if (v.Own != null) AddSection(v);
             var all = Programs(); if (all.Count == 0) { tileApp = null; return; }
             var box = new StackPanel { Margin = new Thickness(0, Flat ? 2 : 10, 0, 2), Tag = new Place { Sec = new ViewSec { Id = "tiles" }, Index = -1 } };
             var one = all.FirstOrDefault(p => p.Key == tileApp);
@@ -90,7 +90,7 @@ namespace EdgeDock
         {
             if (key == tileApp && WinLook == 1) return;
             if (tileRest != null) tileRest.Stop(); EndPeek();
-            if (WinLook == 0 && tileApp == null && sections.Children.Count > 0) tileLow = Math.Min(160, ((FrameworkElement)sections.Children[0]).ActualHeight);
+            if (WinLook == 0 && tileApp == null && sections.Children.Count > 0) tileLow = Math.Min(160, sections.Children.OfType<FrameworkElement>().Last().ActualHeight);
             tileApp = key; tileSwapped = DateTime.UtcNow;
             Swell(() => { DrawTiles(); sectionScroll.ScrollToTop(); if (Slender) Refit(); });
         }
@@ -166,7 +166,7 @@ namespace EdgeDock
             var b = TileBox(d, r.Active); b.Tag = "cell:" + r.Key;
             if (off != null) { b.MouseEnter += (s, e) => off.Visibility = Visibility.Visible; b.MouseLeave += (s, e) => off.Visibility = Visibility.Collapsed; }
             if (r.Peek != IntPtr.Zero && !Store.C.NoPeek) Peekable(b, r); else Ui.Tip(b, r.Title, PlacementMode.Top);
-            Ui.Click(b, () => { if (!Fresh) UseRow(r, b); }); b.ContextMenu = alone ? ProgMenu(p) : RowMenu(x.Item1, r);
+            Draggable(b, new RowDrag { From = x.Item1, Row = r }, () => new DataObject(RowFormat, "1"), DragDropEffects.Move, () => { if (!Fresh) UseRow(r, b); }); b.ContextMenu = alone ? ProgMenu(p) : RowMenu(x.Item1, r);
             if (r.Window != IntPtr.Zero || r.Close != null || r.Key.StartsWith("chat:")) SpringTo(b, r.Key, r.Open);
             return b;
         }
@@ -176,7 +176,7 @@ namespace EdgeDock
         // Something dragged that rests there brings the window up, to be let go in it.
         void SpringTo(Border b, string key, Action open)
         {
-            b.AllowDrop = true; b.DragOver += (s, e) => { e.Effects = DragDropEffects.None; e.Handled = true; Spring(key, open); }; b.DragLeave += (s, e) => Spring(null, null);
+            b.AllowDrop = true; b.DragOver += (s, e) => { e.Effects = DragDropEffects.None; e.Handled = true; if (!(dragItem is RowDrag || dragItem is SecDrag)) Spring(key, open); }; b.DragLeave += (s, e) => Spring(null, null);
         }
 
         ContextMenu ProgMenu(Prog p)

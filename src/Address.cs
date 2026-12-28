@@ -31,10 +31,11 @@ namespace EdgeDock
             hint.Visibility = addrText.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             box.TextChanged += (s, e) => { wrote = DateTime.UtcNow; addrText = box.Text; addrHit = 0; hint.Visibility = addrText.Length == 0 ? Visibility.Visible : Visibility.Collapsed; Suggest(dir); };
             box.PreviewMouseLeftButtonDown += (s, e) => { if (!box.IsKeyboardFocused) { e.Handled = true; FocusAddress(dir); } };
+            var enter = OnEnter(box, () => Jump(dir));
             box.PreviewKeyDown += (s, e) =>
             {
                 var mod = Keyboard.Modifiers; wrote = DateTime.UtcNow;
-                if (e.Key == Key.Enter || e.Key == Key.ImeProcessed && e.ImeProcessedKey == Key.Enter) { e.Handled = true; Jump(dir); }
+                if (enter(e)) { }
                 else if (e.Key == Key.Down || e.Key == Key.Up) { e.Handled = true; AddressPick(addrHit + (e.Key == Key.Down ? 1 : -1)); }
                 else if (e.Key == Key.Escape) { e.Handled = true; if (addrText.Length > 0) box.Text = ""; else FocusFolder(); }
                 else if (e.Key == Key.V && mod == ModifierKeys.Control) { e.Handled = true; PasteAddress(box); }

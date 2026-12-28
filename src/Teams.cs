@@ -151,6 +151,7 @@ namespace EdgeDock
         static string Begin(SpaceItem i)
         {
             if (i.Kind == "folder" && !i.Open.StartsWith("::") && !Directory.Exists(i.Open)) return i.Name + "（文件夹不在了）";
+            if (i.Kind != "folder" && Recall.Back(i.Exe, i.Aumid)) return null;
             return (i.Kind == "folder" ? Launch("explorer.exe", i.Open.StartsWith("::") ? "shell:" + i.Open : "\"" + i.Open + "\"") : Launch(i.Open, null)) ? null : i.Name + "（打不开）";
         }
         // One program comes to the front, or is started. From: the window of the team it takes the place of, otherwise it stays where it is.
@@ -171,7 +172,7 @@ namespace EdgeDock
                 string why = Begin(i); if (why != null) return why;
                 for (int n = 0; n < 100; n++)
                 {
-                    Thread.Sleep(200); if (mine != oneTurn) return null; // on to another one
+                    if (n > 0) Thread.Sleep(200); if (mine != oneTurn) return null; // on to another one
                     bool has; lock (leaf) { has = look(); if (has && place != null) Align(h, place); } if (!has) continue;
                     there(); if (place == null) return null;
                     // Many programs go to a place of their own right after they have opened.
@@ -387,6 +388,7 @@ namespace EdgeDock
                 int was = c.TeamCall; c.TeamCall = ways[i]; if (c.TeamCall == 3 && c.TeamKey == 0) { AskHotkey(4); if (c.TeamKey == 0) c.TeamCall = was; }
                 Store.Save(); SetHotkey(); ShowSettings();
             });
+            if (c.TeamCall != 2) Choice(g, "呼出时的样子", new[] { "磨砂", "液态玻璃" }, c.TeamLook == 1 ? 1 : 0, i => { c.TeamLook = i; Store.Save(); });
             if (c.TeamCall == 3) line("自定义的按键", 4, c.TeamMods, c.TeamKey, TeamKeyWorks);
             Toggle(g, "窗口旁边的吸附小图标条", !c.NoStrip, v => { c.NoStrip = !v; Store.Save(); if (v && lastTeam != null) ShowStrip(lastTeam); else StripChanged(); ShowSettings(); }, "从编组打开软件后，贴在窗口旁边，点图标就切换。");
             line("编组里切到下一个", 2, c.NextMods, c.NextKey, NextKeyWorks || !any); line("编组里切到上一个", 3, c.PrevMods, c.PrevKey, PrevKeyWorks || !any);
@@ -398,7 +400,7 @@ namespace EdgeDock
     {
         const double Tall = 42, Cell = 36, Pitch = 53, First = 52, Away = 44, Edge = 26, Aside = 60; const int Most = 8;
         class Pill { public Border Face; public FrameworkElement Whole; public Action Act; public double W, X, Y, Tilt; public ScaleTransform Size = new ScaleTransform(); public TranslateTransform At = new TranslateTransform(); public Transform All; }
-        readonly PanelWindow owner; readonly IntPtr hwnd, before; readonly Canvas all = new Canvas(); readonly List<Pill> pills = new List<Pill>(); readonly System.Windows.Shapes.Rectangle glass = new System.Windows.Shapes.Rectangle(); int at = -1; bool gone, menu, moves; double hubX, hubY;
+        readonly PanelWindow owner; readonly IntPtr hwnd, before; readonly Canvas all = new Canvas(); readonly List<Pill> pills = new List<Pill>(); readonly System.Windows.Shapes.Rectangle glass = new System.Windows.Shapes.Rectangle(); int at = -1; bool gone, menu, moves; double hubX, hubY; readonly bool clear = Store.C.TeamLook == 1;
         Border drop; DispatcherTimer dropLater, watch; DateTime came; int fetched; IntPtr seen;
 
         public TeamWindow(PanelWindow panel, IntPtr front)
@@ -492,13 +494,21 @@ namespace EdgeDock
             left -= Edge; right += count > 0 ? Aside : Edge; top -= Edge; bottom += Edge; hubX = -left; hubY = -top; Width = Math.Ceiling(right - left); Height = Math.Ceiling(bottom - top);
             int px = (int)Math.Max(area.Left, Math.Min(area.Right - Width * scale, c.X + left * scale)), py = (int)Math.Max(area.Top, Math.Min(area.Bottom - Height * scale, c.Y + (way * (way < 0 ? Away : Away + 8) + top) * scale)), pw = (int)Math.Ceiling(Width * scale), ph = (int)Math.Ceiling(Height * scale);
 
-            var behind = Glass.Capture(px, py, pw, ph, scale); glass.Width = Width; glass.Height = Height;
-            glass.Fill = behind == null ? new SolidColorBrush(Theme.Dark ? Color.FromRgb(0x3A, 0x3B, 0x3F) : Color.FromRgb(0xE4, 0xE4, 0xE8)) : behind.Render(0, 0, pw, ph, 0, scale, Theme.Dark, true, Theme.Dark ? 0.7 : 0.5, null); Glass.Forget();
+            glass.Width = Width; glass.Height = Height; Brush liquid = null;
+            if (clear)
+            {
+                var drops = pills.Select(p => new Liquid.Drop { X = (p.X + hubX) * scale, Y = (p.Y + hubY) * scale, W = p.W * scale, H = Tall * scale, Turn = p.Tilt }).ToArray(); liquid = Liquid.Make(px, py, pw, ph, scale, Theme.Dark, drops);
+                // Signs and names have to stand out from whatever is behind.
+                if (liquid != null) for (int n = 0; n < pills.Count; n++) { bool deep = drops[n].Light < 135; var ink = new SolidColorBrush(deep ? Colors.White : Color.FromRgb(0x14, 0x16, 0x1A)); foreach (var x in Words(pills[n].Face)) { x.Foreground = ink; if (x.FontFamily != Theme.Icons) x.FontWeight = FontWeights.SemiBold; } }
+            }
+            var behind = liquid != null ? null : Glass.Capture(px, py, pw, ph, scale);
+            glass.Fill = liquid ?? (behind == null ? new SolidColorBrush(Theme.Dark ? Color.FromRgb(0x3A, 0x3B, 0x3F) : Color.FromRgb(0xE4, 0xE4, 0xE8)) : behind.Render(0, 0, pw, ph, 0, scale, Theme.Dark, true, Theme.Dark ? 0.7 : 0.5, null)); Glass.Forget();
             var shape = new GeometryGroup { FillRule = FillRule.Nonzero }; all.Children.Insert(pills.Count, glass); moves = !Store.C.NoMotion && SystemParameters.ClientAreaAnimation;
             foreach (var p in pills)
             {
                 p.X += hubX; p.Y += hubY; var t = new TransformGroup(); t.Children.Add(new TranslateTransform(-p.W / 2, -Tall / 2)); t.Children.Add(p.Size); t.Children.Add(new RotateTransform(p.Tilt)); t.Children.Add(p.At); p.All = t;
                 p.At.X = p.X; p.At.Y = p.Y; p.Whole.RenderTransform = t; shape.Children.Add(new RectangleGeometry(new Rect(0.5, 0.5, p.W - 1, Tall - 1), Tall / 2, Tall / 2, t)); var under = (Border)all.Children[pills.IndexOf(p)]; under.Width = p.W; under.RenderTransform = t;
+                if (clear) { under.Width = p.W - 2; under.Height = Tall - 2; under.Margin = new Thickness(1); under.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 20, ShadowDepth = 4, Direction = 270, Opacity = 0.22 }; }
             }
             glass.Clip = shape;
             Native.SetWindowPos(hwnd, IntPtr.Zero, px, py, 0, 0, 0x15); Screens.Fit(this, hwnd, scale); Native.SetWindowPos(hwnd, new IntPtr(-1), px, py, 0, 0, 0x11);
@@ -519,10 +529,17 @@ namespace EdgeDock
             b.MouseEnter += (s, e) => Mark(n); b.MouseLeave += (s, e) => { if (at == n && !(drop != null && drop.IsMouseOver)) Mark(-1); };
             Ui.Click(b, press ?? act); all.Children.Add(b); pills.Add(p); Edges(p, false); return p;
         }
-        static void Edges(Pill p, bool on)
+        static IEnumerable<TextBlock> Words(DependencyObject o)
         {
-            p.Face.BorderBrush = new SolidColorBrush(Color.FromArgb((byte)(on ? 0xF5 : Theme.Dark ? 0x30 : 0x70), 255, 255, 255));
-            p.Face.Background = on ? new SolidColorBrush(Color.FromArgb((byte)(Theme.Dark ? 0x22 : 0x4C), 255, 255, 255)) : Brushes.Transparent;
+            var t = o as TextBlock; if (t != null) { yield return t; yield break; }
+            foreach (var c in LogicalTreeHelper.GetChildren(o)) { var d = c as DependencyObject; if (d != null) foreach (var x in Words(d)) yield return x; }
+        }
+        void Edges(Pill p, bool on)
+        {
+            if (clear) { p.Face.BorderBrush = Brushes.Transparent; p.Face.Background = on ? new SolidColorBrush(Color.FromArgb(0x38, 255, 255, 255)) : Brushes.Transparent; return; } // the glass has its own rim
+            var rim = new LinearGradientBrush { StartPoint = new Point(0.1, 0), EndPoint = new Point(0.9, 1) }; double much = on ? 1 : Theme.Dark ? 0.5 : 0.92; // light gathers along the rim
+            foreach (var s in new[] { new[] { 1.0, 0 }, new[] { 0.45, 0.35 }, new[] { on ? 0.7 : 0.2, 0.6 }, new[] { 0.85, 1.0 } }) rim.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(255 * much * s[0]), 255, 255, 255), s[1])); p.Face.BorderBrush = rim;
+            p.Face.Background = on ? new SolidColorBrush(Color.FromArgb((byte)(Theme.Dark ? 0x22 : 0x4C), 255, 255, 255)) : (Brush)new LinearGradientBrush(Color.FromArgb((byte)(Theme.Dark ? 0x26 : 0x66), 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90);
         }
         void Mark(int n)
         {

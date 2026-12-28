@@ -293,6 +293,7 @@ namespace EdgeDock
             foreach (var i in apps.Where(x => !at.ContainsKey(x)))
             {
                 if (!asked.Add(i.Open)) continue; // a second window comes by itself or not at all
+                if (Recall.Back(i.Exe, i.Aumid)) continue;
                 if (!Launch(i.Open, null)) { lost.Add(i.Name + "（打不开）"); at[i] = IntPtr.Zero; } Pause(120);
             }
             Action look = () =>

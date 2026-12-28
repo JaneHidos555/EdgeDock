@@ -22,7 +22,7 @@ namespace EdgeDock
         static readonly string FilePath = Path.Combine(Store.Dir, "clips.json"), Dir = Path.Combine(Store.Dir, "clips");
         static List<ClipItem> items;
         public static List<ClipItem> Items { get { return items ?? (items = Store.Read<List<ClipItem>>(FilePath) ?? new List<ClipItem>()); } }
-        static void Save() { Store.Write(FilePath, Items); }
+        public static int Stamp; static void Save() { Stamp++; Store.Write(FilePath, Items); }
 
         // The same thing copied again moves to the front instead of standing there twice.
         public static void AddText(string s)

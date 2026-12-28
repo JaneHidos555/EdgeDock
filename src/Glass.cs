@@ -36,7 +36,9 @@ namespace EdgeDock
         static byte[] raw; static float[][] rough;
         public static void Forget() { raw = null; rough = null; }
 
-        public static Glass FromBitmap(System.Drawing.Bitmap bmp, double scale, Glass old = null)
+        static readonly object one = new object(); // it may be made ahead on another thread
+        public static Glass FromBitmap(System.Drawing.Bitmap bmp, double scale, Glass old = null) { lock (one) return Make(bmp, scale, old); }
+        static Glass Make(System.Drawing.Bitmap bmp, double scale, Glass old)
         {
             int width = bmp.Width, height = bmp.Height;
             var d = bmp.LockBits(new System.Drawing.Rectangle(0, 0, width, height), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);

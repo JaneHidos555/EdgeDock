@@ -28,7 +28,7 @@ namespace EdgeDock
         public static List<StashChat> Chats { get { return Book.Chats; } }
         public static StashChat Chat { get { return Chats.FirstOrDefault(c => c.Id == Book.Current) ?? Chats[0]; } }
         public static List<StashItem> Items { get { return Chat.Items; } }
-        public static void Save() { Store.Write(FilePath, Book); }
+        public static int Stamp; public static void Save() { Stamp++; Store.Write(FilePath, Book); }
 
         static StashBook Load()
         {
@@ -148,7 +148,7 @@ namespace EdgeDock
 
         FrameworkElement StashIcon()
         {
-            var face = new Image { Width = Lies ? 32 : 40, Height = Lies ? 32 : 40, Source = StashArt };
+            FrameworkElement face = new Image { Width = Lies ? 32 : 40, Height = Lies ? 32 : 40, Source = StashArt };
             var b = Ui.Hoverable(face, 12);
             b.Width = b.Height = Lies ? 44 : 50; b.Margin = new Thickness(0, 10, 0, 2); b.AllowDrop = true;
             Ui.Tip(b, "暂存：文字、图片、文件先放这里", PlacementMode.Right);

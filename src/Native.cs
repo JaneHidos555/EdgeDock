@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using System.Collections.Concurrent;
 using System.IO;
@@ -220,6 +221,12 @@ namespace EdgeDock
             else if (own != null && full < mine * 0.88) return own;
             int w = s.PixelWidth, h = s.PixelHeight, W = Math.Max(1, (int)Math.Round((double)w * px / big)), H = Math.Max(1, (int)Math.Round((double)h * px / big));
             if (W >= w || H >= h) return s;
+            return Shrink(s, W, H);
+        }
+        static BitmapSource Shrink(BitmapSource s, int W, int H)
+        {
+            int w = s.PixelWidth, h = s.PixelHeight;
+            if (s.Format != PixelFormats.Pbgra32) { s = new FormatConvertedBitmap(s, PixelFormats.Pbgra32, null, 0); s.Freeze(); } // else what is under the transparent parts would shine through
             var a = new byte[w * h * 4]; s.CopyPixels(a, w * 4, 0);
             var b = new byte[W * H * 4]; double fx = (double)w / W, fy = (double)h / H; var sum = new double[4];
             for (int y = 0; y < H; y++)
@@ -237,17 +244,19 @@ namespace EdgeDock
                     }
                     for (int c = 0; c < 4; c++) b[(y * W + x) * 4 + c] = (byte)Math.Min(255, Math.Round(sum[c] / (fx * fy)));
                 }
-            // Averaging softens, so the edges are brought back a little. On a fine screen hardly: there it shows as jagged edges.
-            var e = (byte[])b.Clone();
-            for (int y = 0; y < H; y++)
-                for (int x = 0; x < W; x++)
+            // Averaging softens, so the drawing is brought back a little. Never where it borders on the transparent: a rim made
+            // steeper shows as bright dots and steps round the picture. And no pixel gets lighter or darker than those beside it.
+            var e = (byte[])b.Clone(); double push = Scale >= 1.2 ? 0.2 : 0.5;
+            for (int y = 1; y < H - 1; y++)
+                for (int x = 1; x < W - 1; x++)
                 {
-                    int o = (y * W + x) * 4, top = 255;
-                    for (int c = 3; c >= 0; c--)
+                    int o = (y * W + x) * 4; bool solid = true;
+                    for (int j = -1; j <= 1 && solid; j++) for (int i = -1; i <= 1; i++) if (b[o + (j * W + i) * 4 + 3] < 250) { solid = false; break; }
+                    if (!solid) continue;
+                    for (int c = 0; c < 3; c++)
                     {
-                        int near = b[(y > 0 ? o - W * 4 : o) + c] + b[(y < H - 1 ? o + W * 4 : o) + c] + b[(x > 0 ? o - 4 : o) + c] + b[(x < W - 1 ? o + 4 : o) + c];
-                        e[o + c] = (byte)Math.Max(0, Math.Min(top, Math.Round(b[o + c] + (Scale >= 1.2 ? 0.2 : 0.6) * (b[o + c] - near / 4.0))));
-                        if (c == 3 && s.Format == PixelFormats.Pbgra32) top = e[o + 3]; // a colour never exceeds its opacity
+                        int n1 = b[o - W * 4 + c], n2 = b[o + W * 4 + c], n3 = b[o - 4 + c], n4 = b[o + 4 + c], me = b[o + c], lo = Math.Min(me, Math.Min(Math.Min(n1, n2), Math.Min(n3, n4))), hi = Math.Max(me, Math.Max(Math.Max(n1, n2), Math.Max(n3, n4)));
+                        e[o + c] = (byte)Math.Max(lo, Math.Min(hi, Math.Round(me + push * (me - (n1 + n2 + n3 + n4) / 4.0))));
                     }
                 }
             var d = BitmapSource.Create(W, H, 96, 96, s.Format, null, e, W * 4); d.Freeze();
@@ -303,6 +312,13 @@ namespace EdgeDock
             return r;
         }
 
+        // Windows hands out some pictures with their colours already multiplied by the opacity and others not, and does not say which.
+        // A colour above its opacity tells: taken for the other kind, the soft rim would shine white.
+        static bool Straight(byte[] b)
+        {
+            int n = 0; for (int i = 0; i < b.Length; i += 4) if (Math.Max(b[i], Math.Max(b[i + 1], b[i + 2])) > b[i + 3] + 2 && ++n > 3) return true;
+            return false;
+        }
         static ImageSource Extract(string path, int px, int how = 0)
         {
             // Without this, what comes with Windows has a small picture with a wide empty rim.
@@ -329,7 +345,8 @@ namespace EdgeDock
                 if (Blank(bits)) return how == 0 ? Extract(path, px, 4) : path == Plain ? null : Extract(Plain, px); // a broken thumbnail: ask for the plain icon
                 bool alpha = false;
                 for (int i = 3; i < bits.Length; i += 4) if (bits[i] != 0) { alpha = true; break; }
-                var s = BitmapSource.Create(b.w, b.h, 96, 96, alpha ? PixelFormats.Pbgra32 : PixelFormats.Bgr32, null, bits, b.w * 4);
+                BitmapSource s = BitmapSource.Create(b.w, b.h, 96, 96, !alpha ? PixelFormats.Bgr32 : Straight(bits) ? PixelFormats.Bgra32 : PixelFormats.Pbgra32, null, bits, b.w * 4);
+                if (s.Format == PixelFormats.Bgra32) s = new FormatConvertedBitmap(s, PixelFormats.Pbgra32, null, 0);
                 s.Freeze();
                 return alpha && path.StartsWith("shell:AppsFolder") && White(bits) ? Plate(s, px) : s;
             }
@@ -340,35 +357,65 @@ namespace EdgeDock
         {
             Uri u;
             if (!Uri.TryCreate(url, UriKind.Absolute, out u) || !u.Scheme.StartsWith("http")) return;
-            string key = "site|" + u.Host;
+            int px = Math.Max(8, (int)Math.Round(img.Width * Scale)); string key = "site|" + u.Host + "|" + px;
             ImageSource s;
             if (cache.TryGetValue(key, out s)) { img.Source = s; loaded(); return; }
             if (siteFailed.ContainsKey(key)) return;
             Task.Run(() =>
             {
-                string dir = Path.Combine(Store.Dir, "icons"), file = Path.Combine(dir, u.Host + ".img");
-                ImageSource r = null;
-                if (File.Exists(file)) r = Decode(File.ReadAllBytes(file));
-                foreach (string p in new[] { "/apple-touch-icon.png", "/favicon.ico" })
+                string dir = Path.Combine(Store.Dir, "icons"), file = Path.Combine(dir, u.Host + ".img"), asked = Path.Combine(dir, u.Host + ".asked");
+                BitmapSource r = null;
+                if (File.Exists(file)) r = Decode(File.ReadAllBytes(file)) as BitmapSource;
+                // A picture smaller than it is shown would be blown up and blurred. The page itself often names larger ones.
+                if (r == null || r.PixelWidth < 64 && !File.Exists(asked))
                 {
-                    if (r != null) break;
-                    try
+                    bool answered = false; var from = new List<string>();
+                    Func<string, byte[]> get = a => { try { using (var w = new WebClient()) { w.Headers["User-Agent"] = "Mozilla/5.0"; var d = w.DownloadData(a); answered = true; return d; } } catch (WebException e) { if (e.Response != null) answered = true; return null; } };
+                    Action<string> look = a =>
                     {
-                        using (var w = new WebClient())
-                        {
-                            w.Headers["User-Agent"] = "Mozilla/5.0";
-                            byte[] d = w.DownloadData(u.GetLeftPart(UriPartial.Authority) + p);
-                            r = Decode(d);
-                            if (r != null) { Directory.CreateDirectory(dir); File.WriteAllBytes(file, d); }
-                        }
-                    }
-                    catch (WebException) { }
-                    catch (IOException) { }
+                        if (r != null && r.PixelWidth >= 64) return; var d = get(a); if (d == null) return; var f = Decode(d) as BitmapSource;
+                        if (f == null || r != null && f.PixelWidth <= r.PixelWidth) return; r = f; try { Directory.CreateDirectory(dir); File.WriteAllBytes(file, d); } catch (IOException) { }
+                    };
+                    string root = u.GetLeftPart(UriPartial.Authority); look(root + "/apple-touch-icon.png");
+                    if (r == null || r.PixelWidth < 64) { var page = get(root + "/"); if (page != null) foreach (var a in Named(System.Text.Encoding.UTF8.GetString(page), new Uri(root + "/")).Take(3)) look(a); }
+                    look(root + "/favicon.ico");
+                    if (answered && r != null) try { File.WriteAllBytes(asked, new byte[0]); } catch (IOException) { }
                 }
                 if (r == null) { siteFailed[key] = true; return; }
-                cache[key] = r;
-                img.Dispatcher.BeginInvoke(new Action(() => { img.Source = r; loaded(); }));
+                ImageSource done = Exact(r, px); cache[key] = done;
+                img.Dispatcher.BeginInvoke(new Action(() => { img.Source = done; loaded(); }));
             });
+        }
+        // The pictures a page names for itself, the largest first.
+        internal static IEnumerable<string> Named(string page, Uri at)
+        {
+            var all = new List<KeyValuePair<int, string>>();
+            foreach (Match m in Regex.Matches(page, "<link\\b[^>]*>", RegexOptions.IgnoreCase))
+            {
+                Func<string, string> part = n => { var x = Regex.Match(m.Value, "\\b" + n + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", RegexOptions.IgnoreCase); return x.Groups[1].Value + x.Groups[2].Value + x.Groups[3].Value; };
+                string rel = part("rel").ToLowerInvariant(), href = WebUtility.HtmlDecode(part("href")); Uri a;
+                if (!rel.Contains("icon") || rel.Contains("mask") || href == "" || href.Contains(".svg") || !Uri.TryCreate(at, href, out a) || !a.Scheme.StartsWith("http")) continue;
+                var size = Regex.Match(part("sizes"), "\\d+"); all.Add(new KeyValuePair<int, string>(size.Success && size.Value.Length < 5 ? int.Parse(size.Value) : rel.Contains("apple") ? 120 : 16, a.AbsoluteUri));
+            }
+            return all.OrderByDescending(x => x.Key).Select(x => x.Value).Distinct();
+        }
+        // In exactly the pixels it is shown with, and a full square with its corners rounded like the icons beside it.
+        internal static BitmapSource Exact(BitmapSource s, int px)
+        {
+            double f = (double)px / Math.Max(s.PixelWidth, s.PixelHeight); if (f < 1) s = Shrink(s, Math.Max(1, (int)Math.Round(s.PixelWidth * f)), Math.Max(1, (int)Math.Round(s.PixelHeight * f)));
+            if (s.Format != PixelFormats.Pbgra32) s = new FormatConvertedBitmap(s, PixelFormats.Pbgra32, null, 0);
+            int w = s.PixelWidth, h = s.PixelHeight; var a = Bytes(s);
+            if (w == h && a[3] > 250 && a[(w - 1) * 4 + 3] > 250 && a[(h - 1) * w * 4 + 3] > 250 && a[a.Length - 1] > 250)
+            {
+                double r = w * 0.22;
+                for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
+                {
+                    double dx = Math.Max(0, Math.Abs(x + 0.5 - w / 2.0) - (w / 2.0 - r)), dy = Math.Max(0, Math.Abs(y + 0.5 - h / 2.0) - (h / 2.0 - r)), much = Math.Max(0, Math.Min(1, r + 0.5 - Math.Sqrt(dx * dx + dy * dy)));
+                    if (much < 1) for (int c = 0; c < 4; c++) a[(y * w + x) * 4 + c] = (byte)Math.Round(a[(y * w + x) * 4 + c] * much);
+                }
+                s = BitmapSource.Create(w, h, 96, 96, PixelFormats.Pbgra32, null, a, w * 4);
+            }
+            s.Freeze(); return s;
         }
 
         public static ImageSource Decode(byte[] d)

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows.Media;
@@ -19,6 +19,7 @@ namespace EdgeDock
         public Task<NowPlaying> Get() { return Task.FromResult<NowPlaying>(null); }
         public Task Toggle() { return Task.FromResult(0); }
         public Task Next() { return Task.FromResult(0); }
+        public Task Previous() { return Task.FromResult(0); }
     }
 #else
     // The same source as the Windows volume flyout, so any player that shows up there works here.
@@ -79,6 +80,7 @@ namespace EdgeDock
 
         public async Task Toggle() { try { var s = await Session(); if (s != null) await Wait(s.TryTogglePlayPauseAsync()); } catch (Exception e) { Util.Log(e); } }
         public async Task Next() { try { var s = await Session(); if (s != null) await Wait(s.TrySkipNextAsync()); } catch (Exception e) { Util.Log(e); } }
+        public async Task Previous() { try { var s = await Session(); if (s != null) await Wait(s.TrySkipPreviousAsync()); } catch (Exception e) { Util.Log(e); } }
     }
 #endif
 }

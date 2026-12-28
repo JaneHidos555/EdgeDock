@@ -47,6 +47,7 @@ namespace EdgeDock
         public Dictionary<string, string> Alerted = new Dictionary<string, string>(); // those that have called so far, with their names
         public int Side;                                     // edge of the screen: 0 left, 1 right, 2 top, 3 bottom
         public int SideLook = 2;                             // at the left or right: 0 cards, 1 island, 2 drawer
+
         public bool FlatWins, FlatSlim;                      // at the top or bottom: the list of windows beside the programs; FlatSlim: the width has been made to fit without it
         public int IsleWidth, IsleHeight;                    // the island, 0: the usual size
         public int FlatLook, FlatWidth, FlatHeight;          // at the top or bottom: 0 cards, 1 island, 2 drawer; no size: the usual one
@@ -74,6 +75,7 @@ namespace EdgeDock
         public bool StripFree, StripRight; public double StripX, StripY, StripMore; // carried away from its usual place: from which side of the window, how far, how far down its height, and beyond that
         public bool Light; public Team LightTeam;            // only a strip of icons instead of the panel
         public double LightX = -1, LightY; public string LightScreen; // where it stands: 0 one side of the screen, 1 the other; below 0: the usual place
+        public int TeamLook;                                 // the shapes beside the mouse: 0 frosted, 1 clear liquid glass
         public bool NoStrip;                                 // no icons beside the window of a team
         public int NextMods = 3, NextKey = 0x27, PrevMods = 3, PrevKey = 0x25; // Ctrl + Alt + right and left
         public int TaskbarState = 2;                         // taskbar setting to return to

@@ -163,7 +163,7 @@ namespace EdgeDock
                 shelf.Height = ShelfH; shelf.Background = Theme.Card; shelf.BorderBrush = Theme.Stroke; shelf.BorderThickness = new Thickness(1); shelf.CornerRadius = new CornerRadius(16);
                 var row = new DockPanel { Margin = new Thickness(6, 0, 6, 0) }; var more = Line2(meter, plus, spaces, bar, desk); DockPanel.SetDock(more, Dock.Right); row.Children.Add(more); row.Children.Add(Sideways(rail)); shelf.Child = row; Lift(shelf);
                 var left = new DockPanel { Width = TimeW, Margin = new Thickness(0, 0, 10, 0) };
-                var keys = Sheet(Line2(stash, find, todo, center, gear, pinMark)); keys.Height = 48; DockPanel.SetDock(keys, Dock.Bottom); left.Children.Add(keys);
+                var keys = Sheet(new Viewbox { Child = Line2(stash, find, todo, center, gear, pinMark), StretchDirection = StretchDirection.DownOnly, Margin = new Thickness(4, 0, 4, 0) }); keys.Height = 48; DockPanel.SetDock(keys, Dock.Bottom); left.Children.Add(keys);
                 clock.Margin = new Thickness(); clock.VerticalAlignment = VerticalAlignment.Stretch; ((FrameworkElement)((Border)clock).Child).VerticalAlignment = VerticalAlignment.Center;
                 flatHead = clock; var face = Sheet(clock); face.Padding = new Thickness(5); face.Margin = new Thickness(0, 0, 0, 8); face.Visibility = clock.Visibility; left.Children.Add(face);
                 if (hidden.Contains("clock")) left.LastChildFill = false;

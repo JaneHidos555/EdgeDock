@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -175,7 +175,7 @@ namespace EdgeDock
         // On a page of its own, like the stash.
         FrameworkElement NoteIcon()
         {
-            var tile = NoteTile(false, 34, 11); var g = new Grid { Width = 44, Height = 44 }; g.Children.Add(tile);
+            var tile = GlassIcon.Plain(((SolidColorBrush)noteRed).Color, "\uE73E", false, Lies ? 36 : 42, K); var g = new Grid { Width = 44, Height = 44 }; g.Children.Add(tile);
             int n = NoteStore.Book.Todos.Count(t => !t.Done); noteBadge = Ui.Text(n.ToString(), 10.5, Theme.Text, true); noteBadge.Margin = new Thickness(4, 0, 4, 1); noteBadge.HorizontalAlignment = HorizontalAlignment.Center;
             var badge = noteBadgeBox = new Border { Child = noteBadge, MinWidth = 16, Height = 16, CornerRadius = new CornerRadius(8), Background = Theme.Raised, BorderBrush = Theme.Stroke, BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed }; g.Children.Add(badge);
             var b = Ui.Hoverable(g, 12); b.Width = b.Height = 46; b.Margin = new Thickness(0, 0, 0, 4); b.Tag = "noteicon"; Ui.Tip(b, "待办和备忘录", PlacementMode.Right); Ui.Click(b, () => { if (notesOpen) CloseFlyout(); else ShowNotes(); }); return b;

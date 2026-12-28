@@ -37,11 +37,39 @@ namespace EdgeDock
         public static List<AppEntry> All = new List<AppEntry>();
         static DateTime read; static Task<bool> busy;
 
+        // Something installed or removed changes the start menu or the desktop: then the list is read anew at once, and once more a little
+        // later, since Windows itself takes a while to notice. The panel hears of it when it is another one.
+        public static Action Changed; static readonly List<FileSystemWatcher> watch = new List<FileSystemWatcher>(); static int wave; static bool watching;
+        static void Watch()
+        {
+            if (watching) return; watching = true;
+            foreach (var f in new[] { Environment.SpecialFolder.StartMenu, Environment.SpecialFolder.CommonStartMenu, Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.CommonDesktopDirectory })
+                try
+                {
+                    string dir = Environment.GetFolderPath(f); if (!Directory.Exists(dir)) continue; bool menu = f == Environment.SpecialFolder.StartMenu || f == Environment.SpecialFolder.CommonStartMenu;
+                    var w = new FileSystemWatcher(dir) { IncludeSubdirectories = menu, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName };
+                    FileSystemEventHandler hit = (s, e) => { if (menu || Regex.IsMatch(e.Name ?? "", @"\.(lnk|url|exe)$", RegexOptions.IgnoreCase)) Touched(); };
+                    w.Created += hit; w.Deleted += hit; w.Renamed += (s, e) => Touched(); w.EnableRaisingEvents = true; watch.Add(w);
+                }
+                catch (Exception e) { Util.Log(e); }
+        }
+        static void Touched()
+        {
+            int mine = Interlocked.Increment(ref wave);
+            Task.Run(async () => { foreach (int ms in new[] { 600, 4000 }) { await Task.Delay(ms); if (mine != wave) return; read = DateTime.MinValue; if (await Refresh() && Changed != null) Changed(); } });
+        }
+        // What a shortcut leads to is no longer there. Only said of the disks that are built in: one that is unplugged comes back.
+        internal static bool Gone(string p)
+        {
+            if (string.IsNullOrEmpty(p) || p.Length < 4 || !char.IsLetter(p[0]) || p[1] != ':' || p[2] != '\\' || p.IndexOf("\\WindowsApps\\", StringComparison.OrdinalIgnoreCase) >= 0 || System.IO.File.Exists(p) || Directory.Exists(p)) return false;
+            try { var d = new DriveInfo(p.Substring(0, 1)); return d.IsReady && d.DriveType == DriveType.Fixed; } catch (Exception) { return false; }
+        }
+
         // True when the list has changed.
         public static Task<bool> Refresh()
         {
-            if (busy != null && !busy.IsCompleted) return busy;
-            if (All.Count > 0 && (DateTime.UtcNow - read).TotalSeconds < 30) return Task.FromResult(false);
+            if (busy != null && !busy.IsCompleted) return busy; Watch();
+            if (All.Count > 0 && (DateTime.UtcNow - read).TotalSeconds < 10) return Task.FromResult(false);
             var done = new TaskCompletionSource<bool>();
             var t = new Thread(() =>
             {
@@ -122,7 +150,7 @@ namespace EdgeDock
                 {
                     string name = Tail.Replace(Shown(f), ""), to = "";
                     try { to = (string)links.CreateShortcut(f).TargetPath ?? ""; } catch (COMException) { }
-                    if (Junk.IsMatch(name) || Papers.IsMatch(to) || Directory.Exists(to) || !names.Add(name)) continue;
+                    if (Junk.IsMatch(name) || Papers.IsMatch(to) || Directory.Exists(to) || Gone(to) || !names.Add(name)) continue;
                     l.Add(new AppEntry { Name = name, File = f, To = to, Sort = SortOf(name, null, f, to) });
                 }
 #else
@@ -133,7 +161,7 @@ namespace EdgeDock
                 // A web page kept as an app gives way to the program of the same name.
                 int web = id.StartsWith("Chromium.") ? -1 : l.FindIndex(a => a.Id != null && a.Id.StartsWith("Chromium.") && string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase));
                 if (web >= 0) { l.RemoveAt(web); names.Remove(name); }
-                if (Junk.IsMatch(name) || Papers.IsMatch(id) || Papers.IsMatch(to) || to.Length > 3 && Directory.Exists(to) || !names.Add(name)) continue;
+                if (Junk.IsMatch(name) || Papers.IsMatch(id) || Papers.IsMatch(to) || to.Length > 3 && Directory.Exists(to) || Gone(to) || Gone(FullOf(id)) || !names.Add(name)) continue;
                 string file = PathOf(id); l.Add(new AppEntry { Name = name, Id = id, File = file, To = to, Sort = SortOf(name, id, file, to) });
             }
 #endif
@@ -148,6 +176,7 @@ namespace EdgeDock
                     string name = Tail.Replace(System.IO.Path.GetFileNameWithoutExtension(f), "");
                     if (Junk.IsMatch(name) || !names.Add(name)) continue;
                     string to = ""; try { to = ext == ".url" ? Address(f) : ext == ".lnk" ? Target(shell.NameSpace(dir).ParseName(System.IO.Path.GetFileName(f))) : f; } catch (Exception e) { Util.Log(e); }
+                    if (Gone(to)) { names.Remove(name); continue; }
                     int sort = SortOf(name, null, f, to); l.Add(new AppEntry { Name = name, File = f, To = to, Sort = sort == 3 ? 0 : sort }); // on the desktop it has been put on purpose
                 }
             }
@@ -159,7 +188,8 @@ namespace EdgeDock
         static string Address(string url) { var m = Regex.Match(System.IO.File.ReadAllText(url), @"^\s*URL=(.+?)\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase); return m.Success ? m.Groups[1].Value : ""; }
 
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid id, uint flags, IntPtr token, out IntPtr path);
-        static string PathOf(string id)
+        static string PathOf(string id) { id = FullOf(id); return id != null && id.Length > 3 && id[1] == ':' && System.IO.File.Exists(id) ? id : null; }
+        static string FullOf(string id)
         {
             var m = Regex.Match(id, @"^(\{[0-9A-Fa-f-]{36}\})(\\.+)$");
             if (m.Success)
@@ -168,7 +198,7 @@ namespace EdgeDock
                 if (SHGetKnownFolderPath(new Guid(m.Groups[1].Value), 0, IntPtr.Zero, out p) != 0) return null;
                 id = Marshal.PtrToStringUni(p) + m.Groups[2].Value; Marshal.FreeCoTaskMem(p);
             }
-            return id.Length > 3 && id[1] == ':' && System.IO.File.Exists(id) ? id : null;
+            return id;
         }
 
         // Short names people use that are not in the name itself.
@@ -307,7 +337,7 @@ namespace EdgeDock
 
         FrameworkElement LaunchIcon()
         {
-            var face = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(12), Child = Ui.Glyph("\uE721", 19, Theme.Text) };
+            FrameworkElement face = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(12), Child = Ui.Glyph("\uE721", 19, Theme.Text) };
             var b = Ui.Hoverable(face, 12);
             b.Width = b.Height = 44; b.Margin = new Thickness(0, 0, 0, 4);
             Ui.Tip(b, "启动台：搜索应用和文件" + (Store.C.AppKey != 0 && AppKeyWorks ? "（" + KeyName(Store.C.AppMods, Store.C.AppKey) + "）" : ""), PlacementMode.Right);
@@ -326,6 +356,25 @@ namespace EdgeDock
                 entered = false;
             }
             ShowLauncher();
+        }
+
+        // Enter in a search box. While letters are still being put together it is the input method that wants it: it writes them down as they are.
+        // Some take the key although nothing is being written; then nothing changes, and it was meant for the box.
+        static Func<KeyEventArgs, bool> OnEnter(TextBox box, Action go)
+        {
+            bool busy = false; DateTime ended = DateTime.MinValue;
+            Action<TextCompositionEventArgs> look = e => { bool now = e.TextComposition != null && !string.IsNullOrEmpty(e.TextComposition.CompositionText); if (busy && !now) ended = DateTime.UtcNow; busy = now; };
+            box.AddHandler(TextCompositionManager.PreviewTextInputStartEvent, new TextCompositionEventHandler((s, e) => look(e)), true);
+            box.AddHandler(TextCompositionManager.PreviewTextInputUpdateEvent, new TextCompositionEventHandler((s, e) => look(e)), true);
+            box.AddHandler(TextCompositionManager.PreviewTextInputEvent, new TextCompositionEventHandler((s, e) => { if (busy) ended = DateTime.UtcNow; busy = false; }), true);
+            return e =>
+            {
+                if (e.Key == Key.Enter) { e.Handled = true; go(); return true; }
+                if (e.Key != Key.ImeProcessed || e.ImeProcessedKey != Key.Enter) return false;
+                if (busy || (DateTime.UtcNow - ended).TotalMilliseconds < 200) return true;
+                string was = box.Text; DateTime then = ended; var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+                t.Tick += (s, x) => { t.Stop(); if (!busy && ended == then && box.Text == was && box.IsKeyboardFocused) go(); }; t.Start(); return true;
+            };
         }
 
         async void ShowLauncher()
@@ -348,10 +397,11 @@ namespace EdgeDock
             hint.Visibility = query.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             box.TextChanged += (s, e) => { wrote = DateTime.UtcNow; query = box.Text; hint.Visibility = query.Length == 0 ? Visibility.Visible : Visibility.Collapsed; FillApps(); };
             box.PreviewMouseLeftButtonDown += (s, e) => FocusLauncher();
+            var enter = OnEnter(box, () => { if (hits.Count > 0 && query.Trim().Length > 0) OpenApp(hits[hit].Item1, true); else findWaits = query.Trim().Length > 0; });
             box.PreviewKeyDown += (s, e) =>
             {
                 wrote = DateTime.UtcNow;
-                if (e.Key == Key.Enter || e.Key == Key.ImeProcessed && e.ImeProcessedKey == Key.Enter) { e.Handled = true; if (hits.Count > 0 && query.Trim().Length > 0) OpenApp(hits[hit].Item1, true); else findWaits = query.Trim().Length > 0; }
+                if (enter(e)) { }
                 else if (e.Key == Key.Down || e.Key == Key.Up) { e.Handled = true; if (query.Trim().Length > 0) Select(hit + (e.Key == Key.Down ? 1 : -1)); }
                 else if (e.Key == Key.Escape) { e.Handled = true; if (query.Length > 0) box.Text = ""; else if (!pinned) HidePanel(); }
                 else if ((e.Key == Key.C || e.Key == Key.X) && Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = true; if (box.SelectionLength > 0) TypeCopy(box, e.Key == Key.X); }
@@ -369,6 +419,7 @@ namespace EdgeDock
             OpenFlyout(all, opening);
             FocusLauncher();
             if (!moving) FillApps(); // otherwise once the panel stands still
+            if (Apps.Changed == null) Apps.Changed = () => Dispatcher.BeginInvoke(new Action(() => { if (shown && launchOpen && !moving) FillApps(); }));
             if (await Apps.Refresh() && launchOpen && !moving) FillApps();
         }
         void FocusLauncher() { var box = launchInput; FocusBox(box, () => launchOpen && box == launchInput); }
@@ -483,6 +534,6 @@ namespace EdgeDock
             if (i != 0) b.BringIntoView();
         }
 
-        void OpenApp(AppEntry a, bool typed = false) { if (a.Disk) { OpenFound(a, typed); return; } Apps.Used(a); Util.Start(a.Open); if (typed && !pinned) HidePanel(); else Leave(); if (shown && launchOpen) launchInput.Text = ""; }
+        void OpenApp(AppEntry a, bool typed = false) { if (a.Disk) { OpenFound(a, typed); return; } Apps.Used(a); var it = TeamItem(a); Recall.Or(it.Exe, it.Aumid, () => Util.Start(a.Open)); if (typed && !pinned) HidePanel(); else Leave(); if (shown && launchOpen) launchInput.Text = ""; }
     }
 }

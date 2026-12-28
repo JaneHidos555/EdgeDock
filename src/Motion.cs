@@ -26,9 +26,9 @@ namespace EdgeDock
         static double Pace { get { return Store.C.Pace == 0 ? 0.75 : Store.C.Pace == 2 ? 1.6 : 1; } }
         static int Ms(int ms) { return (int)(ms * Pace); }
         // The spring of the chosen look, the one something leaves with, and those of the fading.
-        static Coil Swing { get { return Look == Springs ? new Coil(0.42 * Pace, 0.62) : new Coil(0.31 * Pace, 1); } } // only the bouncy one goes too far and comes back
-        static Coil Off1 { get { return new Coil(0.24 * Pace, 1); } }
-        static Coil Light { get { return new Coil(0.22 * Pace, 1); } }
+        static Coil Swing { get { return Look == Springs ? new Coil(0.42 * Pace, 0.62) : new Coil(0.25 * Pace, 1); } } // only the bouncy one goes too far and comes back
+        static Coil Off1 { get { return new Coil(0.22 * Pace, 1); } }
+        static Coil Light { get { return new Coil(0.18 * Pace, 1); } }
         static Coil Dim { get { return new Coil(0.17 * Pace, 1); } }
 
         // The same spring for what WPF moves itself.

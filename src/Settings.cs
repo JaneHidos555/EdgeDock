@@ -150,7 +150,7 @@ namespace EdgeDock
             Block(g, "返回桌面按钮", "desk");
             Block(g, "工作区", "spaces");
             NoteSettings(g);
-            Toggle(g, "文件架图标下面显示名字", Store.C.ShelfNames, v => { Store.C.ShelfNames = v; Changed(); RebuildRail(); });
+            if (!Slender) Toggle(g, "文件架图标显示名字", Labelled, v => { Label(v); Changed(); RebuildRail(); });
 #if !WIN7
             Part(g, "正在播放的音乐", "media");
 #endif
