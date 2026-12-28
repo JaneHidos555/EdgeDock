@@ -24,7 +24,8 @@ namespace EdgeDock
         public string Name, Id;         // Id: name inside the shell's list of apps, or null for a shortcut from the desktop
         public string File;             // program or shortcut, when known
         public string To = "";          // what a shortcut leads to
-        public int Kind { get { int k; return Store.C.AppKinds.TryGetValue(Open, out k) ? k : Sort; } }
+        public bool Disk, Folder;       // a file or folder that was found, no program
+        public int Kind { get { int k; return Store.C.AppKinds.TryGetValue(Open, out k) && (k < Apps.Kinds.Length || Store.C.AppGroups.Any(g => g.Id == k)) ? k : Sort; } }
         public int Sort;                // where it belongs by itself: Apps.Kinds
         public string Open { get { return Id != null ? "shell:AppsFolder\\" + Id : File; } }
         public string Low, Pinyin, Initials, Words, Exe; // what the search looks at
@@ -58,6 +59,12 @@ namespace EdgeDock
         }
 
         public static readonly string[] Kinds = { "我的应用", "游戏", "Windows 自带", "附带小工具" };
+        // As they stand in the launcher: the user's own ones right after the first.
+        public static List<KeyValuePair<int, string>> AllKinds()
+        {
+            var l = new List<KeyValuePair<int, string>> { new KeyValuePair<int, string>(0, Kinds[0]) }; l.AddRange(Store.C.AppGroups.Select(g => new KeyValuePair<int, string>(g.Id, g.Name)));
+            for (int k = 1; k < Kinds.Length; k++) l.Add(new KeyValuePair<int, string>(k, Kinds[k])); return l;
+        }
         static readonly Regex Play = new Regex(@"^(steam|com\.epicgames\.launcher|uplay|origin2?|battlenet|goggalaxy)://|\\steamapps\\common\\|\\WeGameApps\\|\\Epic Games\\(?!Launcher)|\\Riot Games\\|\\XboxGames\\|\\GOG Games\\|\\(miHoYo|HoYoPlay|Genshin Impact|Star Rail|ZenlessZoneZero|Wuthering Waves)\\", RegexOptions.IgnoreCase);
         // Made by Microsoft but nothing that comes with Windows: people choose these.
         static readonly Regex Chosen = new Regex(@"^(Microsoft\.Todos|MSTeams|MicrosoftTeams|Microsoft\.Office|Microsoft\.OutlookForWindows|Microsoft\.MicrosoftOfficeHub|Microsoft\.VisualStudio|Microsoft\.PowerToys|Microsoft\.Whiteboard|Microsoft\.OneDrive|Microsoft\.PowerBI|Microsoft\.Copilot|Microsoft\.WindowsTerminal)", RegexOptions.IgnoreCase);
@@ -194,7 +201,7 @@ namespace EdgeDock
             string q = Regex.Replace(text.ToLowerInvariant(), @"[\s'’]+", "");
             if (q.Length == 0) return new List<AppEntry>();
             return All.Select(a => new { a, r = Rank(a, q), u = UseOf(a) }).Where(x => x.r >= 0)
-                .OrderBy(x => x.r - (x.u == null ? 0 : Math.Min(3, x.u.Count)) + (x.a.Kind > 1 ? 1.5 : 0)).ThenByDescending(x => x.u == null ? 0 : x.u.Count).ThenBy(x => x.a.Name.Length)
+                .OrderBy(x => x.r - (x.u == null ? 0 : Math.Min(3, x.u.Count)) + (x.a.Kind == 2 || x.a.Kind == 3 ? 1.5 : 0)).ThenByDescending(x => x.u == null ? 0 : x.u.Count).ThenBy(x => x.a.Name.Length)
                 .Select(x => x.a).Take(30).ToList();
         }
 
@@ -235,6 +242,29 @@ namespace EdgeDock
         [DllImport("icu.dll", CharSet = CharSet.Unicode)] static extern void utrans_transUChars(IntPtr t, [In, Out] char[] text, ref int length, int capacity, int start, ref int limit, ref int status);
         [DllImport("icu.dll")] static extern void utrans_close(IntPtr t);
 #endif
+
+        // The first letter of how every common character is read, from U+4E00 on. Made once.
+        static char[] first;
+        public static char[] Letters()
+        {
+            if (first != null) return first; var r = new char[0x5200];
+#if WIN7
+            for (int i = 0; i < r.Length; i++) { string y; if (table.TryGetValue((char)(0x4E00 + i), out y) && y.Length > 0) r[i] = char.ToLowerInvariant(y[0]); }
+#else
+            IntPtr t = IntPtr.Zero; int status = 0;
+            try { t = utrans_openU("Han-Latin; Latin-ASCII", -1, 0, IntPtr.Zero, 0, IntPtr.Zero, ref status); } catch (DllNotFoundException) { } catch (EntryPointNotFoundException) { }
+            if (t == IntPtr.Zero) return first = r;
+            for (int at = 0; at < r.Length; at += 512)
+            {
+                int many = Math.Min(512, r.Length - at); string s = string.Join("|", Enumerable.Range(at, many).Select(i => ((char)(0x4E00 + i)).ToString()));
+                var buf = new char[s.Length * 8 + 64]; s.CopyTo(0, buf, 0, s.Length); int n = s.Length, end = n; status = 0; utrans_transUChars(t, buf, ref n, buf.Length, 0, ref end, ref status); if (status > 0) continue;
+                var w = new string(buf, 0, n).Split('|'); if (w.Length != many) continue;
+                for (int i = 0; i < many; i++) { string y = w[i].Trim(); if (y.Length > 0 && y[0] < 128) r[at + i] = char.ToLowerInvariant(y[0]); }
+            }
+            utrans_close(t);
+#endif
+            return first = r;
+        }
 
         public static void Fill(List<AppEntry> l)
         {
@@ -280,7 +310,7 @@ namespace EdgeDock
             var face = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(12), Child = Ui.Glyph("\uE721", 19, Theme.Text) };
             var b = Ui.Hoverable(face, 12);
             b.Width = b.Height = 44; b.Margin = new Thickness(0, 0, 0, 4);
-            Ui.Tip(b, "启动台：搜索并打开应用" + (Store.C.AppKey != 0 && AppKeyWorks ? "（" + KeyName(Store.C.AppMods, Store.C.AppKey) + "）" : ""), PlacementMode.Right);
+            Ui.Tip(b, "启动台：搜索应用和文件" + (Store.C.AppKey != 0 && AppKeyWorks ? "（" + KeyName(Store.C.AppMods, Store.C.AppKey) + "）" : ""), PlacementMode.Right);
             Ui.Click(b, () => { if (launchOpen) CloseFlyout(); else ShowLauncher(); });
             return b;
         }
@@ -302,7 +332,7 @@ namespace EdgeDock
         {
             bool opening = !flyShown;
             if (!launchOpen) query = "";
-            launchOpen = true; settingsOpen = stashOpen = centerOpen = false; flyItem = skinFor = null;
+            Disk.Need(); launchOpen = true; settingsOpen = stashOpen = centerOpen = notesOpen = false; flyItem = skinFor = null;
 
             var head = new DockPanel { Margin = new Thickness(18, 14, 12, 8) };
             var close = Ui.Button("\uE711", "关闭", CloseFlyout, 30, 12); DockPanel.SetDock(close, Dock.Right);
@@ -311,17 +341,17 @@ namespace EdgeDock
             var box = launchInput = new TextBox
             {
                 Text = query, FontSize = 14 * Theme.FontScale, BorderThickness = new Thickness(0), Background = Brushes.Transparent, Foreground = Theme.Text, CaretBrush = Theme.Text,
-                VerticalContentAlignment = VerticalAlignment.Center, MinHeight = 26, ContextMenu = null, MaxLength = 60
+                VerticalContentAlignment = VerticalAlignment.Center, MinHeight = 26, ContextMenu = null, MaxLength = 400
             };
             InputMethod.SetPreferredImeConversionMode(box, ImeConversionModeValues.Alphanumeric); // letters are enough for Chinese names too
-            var hint = Ui.Text("搜应用，拼音或首字母也行", 13.5, Theme.Sub); hint.IsHitTestVisible = false; hint.Margin = new Thickness(4, 0, 0, 0);
+            var hint = Ui.Text(Disk.On ? "搜应用和文件，拼音首字母也行" : "搜应用，拼音或首字母也行", 13.5, Theme.Sub); hint.IsHitTestVisible = false; hint.Margin = new Thickness(4, 0, 0, 0);
             hint.Visibility = query.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             box.TextChanged += (s, e) => { wrote = DateTime.UtcNow; query = box.Text; hint.Visibility = query.Length == 0 ? Visibility.Visible : Visibility.Collapsed; FillApps(); };
             box.PreviewMouseLeftButtonDown += (s, e) => FocusLauncher();
             box.PreviewKeyDown += (s, e) =>
             {
                 wrote = DateTime.UtcNow;
-                if (e.Key == Key.Enter || e.Key == Key.ImeProcessed && e.ImeProcessedKey == Key.Enter) { e.Handled = true; if (hits.Count > 0 && query.Trim().Length > 0) OpenApp(hits[hit].Item1, true); }
+                if (e.Key == Key.Enter || e.Key == Key.ImeProcessed && e.ImeProcessedKey == Key.Enter) { e.Handled = true; if (hits.Count > 0 && query.Trim().Length > 0) OpenApp(hits[hit].Item1, true); else findWaits = query.Trim().Length > 0; }
                 else if (e.Key == Key.Down || e.Key == Key.Up) { e.Handled = true; if (query.Trim().Length > 0) Select(hit + (e.Key == Key.Down ? 1 : -1)); }
                 else if (e.Key == Key.Escape) { e.Handled = true; if (query.Length > 0) box.Text = ""; else if (!pinned) HidePanel(); }
                 else if ((e.Key == Key.C || e.Key == Key.X) && Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = true; if (box.SelectionLength > 0) TypeCopy(box, e.Key == Key.X); }
@@ -350,25 +380,35 @@ namespace EdgeDock
             if (q.Length > 0)
             {
                 var rows = new StackPanel { Margin = new Thickness(3) };
-                foreach (var a in Apps.Find(q)) rows.Children.Add(AppView(a, true));
+                foreach (var a in Apps.Find(q).Take(Disk.On ? 6 : 30)) rows.Children.Add(AppView(a, true));
                 if (hits.Count > 0) body.Children.Add(Plate(rows));
-                else Note(body, Apps.All.Count == 0 ? "正在读取应用…" : "没找到「" + q + "」");
-                Select(0); return;
+                Select(0); SeekFiles(q); return;
             }
+            findRun++; findWaits = false;
             if (Apps.All.Count == 0) { Note(body, "正在读取应用…"); return; }
             var recent = Apps.Recent(8);
             if (recent.Count > 0) { Label(body, "最近打开"); var w = new WrapPanel(); foreach (var a in recent) w.Children.Add(AppView(a, false)); body.Children.Add(Plate(w)); }
-            if (!Apps.All.Any(a => a.Kind == appKind)) appKind = 0;
+            if (appKind < 100 ? !Apps.All.Any(a => a.Kind == appKind) : !Store.C.AppGroups.Any(g => g.Id == appKind)) appKind = 0;
             var tabs = new WrapPanel { Margin = new Thickness(0, 10, 0, 7) };
-            for (int k = 0; k < Apps.Kinds.Length; k++)
+            foreach (var kind in Apps.AllKinds())
             {
-                int n = k, many = Apps.All.Count(a => a.Kind == n); if (many == 0) continue;
-                var b = Ui.Hoverable(Ui.Text(Apps.Kinds[n] + " " + many, 12, n == appKind ? Theme.Text : Theme.Sub, n == appKind), 9, n == appKind ? Theme.Active : null);
-                b.Padding = new Thickness(9, 4, 9, 5); b.Margin = new Thickness(0, 0, 3, 3);
+                int n = kind.Key, many = Apps.All.Count(a => a.Kind == n); var own = Store.C.AppGroups.FirstOrDefault(g => g.Id == n); if (many == 0 && own == null) continue;
+                var b = Ui.Hoverable(Ui.Text(kind.Value + " " + many, 12, n == appKind ? Theme.Text : Theme.Sub, n == appKind), 9, n == appKind ? Theme.Active : null);
+                b.Padding = new Thickness(9, 4, 9, 5); b.Margin = new Thickness(0, 0, 3, 3); b.Tag = n; if (own != null) b.ContextMenu = KindMenu(own);
+                // A program is dropped here to belong here.
+                b.AllowDrop = true; b.DragOver += (s, e) => { bool fits = dragItem is AppEntry && !((AppEntry)dragItem).Disk && ((AppEntry)dragItem).Kind != n; e.Effects = fits ? DragDropEffects.Move : DragDropEffects.None; e.Handled = true; if (fits) b.Background = Theme.Hover; };
+                b.DragLeave += (s, e) => b.Background = n == appKind ? Theme.Active : Brushes.Transparent;
+                b.Drop += (s, e) => { e.Handled = true; var a = dragItem as AppEntry; if (a != null && !a.Disk && a.Kind != n) Dispatcher.BeginInvoke(new Action(() => PutKind(a, n))); };
                 Ui.Click(b, () => { if (n == appKind) return; double at = launchScroll.VerticalOffset; appKind = n; FillApps(); launchScroll.ScrollToVerticalOffset(at); });
                 tabs.Children.Add(b);
             }
+            var plus = Ui.Button("\uE710", "新建分组", () => NewKind(null), 26, 11); plus.Margin = new Thickness(0, 0, 0, 3); tabs.Children.Add(plus);
             body.Children.Add(tabs); var rest = new WrapPanel(); body.Children.Add(Plate(rest));
+            if (appKind >= 100 && !Apps.All.Any(a => a.Kind == appKind))
+            {
+                var mine = Store.C.AppGroups.First(g => g.Id == appKind); var add = Pill("添加应用…"); Ui.Click(add, () => { Held(() => FillKind(mine)); KeepApps(); }); add.HorizontalAlignment = HorizontalAlignment.Center; add.Margin = new Thickness(0, 12, 0, 18);
+                var empty = new StackPanel { Width = 336 }; Note(empty, "这个分组还是空的"); empty.Children.Add(add); rest.Children.Add(empty); return;
+            }
             var list = Apps.All.Where(a => a.Kind == appKind).ToList(); int next = 0; Action more = null;
             more = () =>
             {
@@ -418,7 +458,7 @@ namespace EdgeDock
                 b.CacheMode = new BitmapCache { RenderAtScale = K, SnapsToDevicePixels = true };
                 Ui.Tip(b, a.Name, PlacementMode.Bottom); unseen.Add(Tuple.Create((FrameworkElement)b, img, a.Open));
             }
-            Ui.Click(b, () => OpenApp(a));
+            if (row) Ui.Click(b, () => OpenApp(a)); else Draggable(b, a, () => new DataObject(DragFormat, "1"), DragDropEffects.Move, () => OpenApp(a));
             var m = Menu();
             m.Items.Add(Ui.Item("打开", () => OpenApp(a)));
             m.Items.Add(Ui.Item("固定到面板", () =>
@@ -429,15 +469,7 @@ namespace EdgeDock
                 Store.C.Apps.Add(i); Store.Save(); RebuildGrid();
             }));
             if (a.File != null) m.Items.Add(Ui.Item("打开所在位置", () => Reveal(a.File)));
-            for (int k = 0; k < Apps.Kinds.Length; k++)
-            {
-                int n = k; if (n == a.Kind) continue;
-                m.Items.Add(Ui.Item("归到「" + Apps.Kinds[n] + "」", () =>
-                {
-                    if (n == a.Sort) Store.C.AppKinds.Remove(a.Open); else Store.C.AppKinds[a.Open] = n;
-                    Store.Save(); double at = launchScroll.VerticalOffset; FillApps(); launchScroll.ScrollToVerticalOffset(at);
-                }));
-            }
+            m.Items.Add(KindsFor(a));
             b.ContextMenu = m;
             return b;
         }
@@ -451,6 +483,6 @@ namespace EdgeDock
             if (i != 0) b.BringIntoView();
         }
 
-        void OpenApp(AppEntry a, bool typed = false) { Apps.Used(a); Util.Start(a.Open); if (typed && !pinned) HidePanel(); else Leave(); if (shown && launchOpen) launchInput.Text = ""; }
+        void OpenApp(AppEntry a, bool typed = false) { if (a.Disk) { OpenFound(a, typed); return; } Apps.Used(a); Util.Start(a.Open); if (typed && !pinned) HidePanel(); else Leave(); if (shown && launchOpen) launchInput.Text = ""; }
     }
 }

@@ -216,7 +216,6 @@ namespace EdgeDock
         {
             owner = panel; WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = null; ShowInTaskbar = false; ShowActivated = false; Topmost = true; ResizeMode = ResizeMode.NoResize;
             Title = "Portside"; FontFamily = Theme.Font; UseLayoutRounding = true; Content = all; Width = 300; Height = 10;
-            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
             hwnd = new WindowInteropHelper(this).EnsureHandle();
             Native.SetWindowLong(hwnd, -20, Native.GetWindowLong(hwnd, -20) | 0x08000000 | 0x80); // never takes the keyboard away
         }
@@ -230,7 +229,7 @@ namespace EdgeDock
             Height = Math.Max(1, cards.Count) * (CardH + 8) + 8;
             Func<int> x = () => { Native.RECT r; Native.GetWindowRect(hwnd, out r); return Ui.Flip ? area.Right - (r.R - r.L) : area.Left; };
             Native.SetWindowPos(hwnd, IntPtr.Zero, x(), area.Top, 0, 0, 0x15);
-            Screens.Fit(this, hwnd, scale);
+            Letters.Apply(this, scale); Screens.Fit(this, hwnd, scale);
             Native.SetWindowPos(hwnd, new IntPtr(-1), x(), area.Top + (int)((area.Height - Height * scale) / 2), 0, 0, 0x11);
             if (!IsVisible) Show();
             foreach (var a in fresh) Hop(cards[a]);

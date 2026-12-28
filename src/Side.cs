@@ -29,7 +29,7 @@ namespace EdgeDock
 
         static double At { get { return Math.Max(0, Math.Min(1, Store.C.SideAt)); } }
         // How far below the middle the panel stands. A share of the room there is, so it always fits.
-        double Lower { get { return Flat || area.Height == 0 ? 0 : (At - 0.5) * Math.Max(0, area.Height / K - 2 * Gap - (Pole ? barLong : PanelHeight(area))); } }
+        double Lower { get { return Flat || area.Height == 0 ? 0 : NoteLower((At - 0.5) * Math.Max(0, area.Height / K - 2 * Gap - (Pole ? barLong : PanelHeight(area)))); } }
         double PageLower { get { double r = area.Height == 0 ? 0 : Math.Max(0, area.Height / K - 2 * Gap - PanelHeight(area)) / 2; return Pole ? Math.Max(-r, Math.Min(r, Lower)) : Lower; } } // a page is taller than the island
         void Settle()
         {

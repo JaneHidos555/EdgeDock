@@ -83,6 +83,7 @@ namespace EdgeDock
             Ui.Click(font, () => Pop(FontMenu(v => { c.Font = v; apply(); }), font));
             Line(g, "字体", font);
             Range(g, "字号", c.FontScale, 80, 130, 100, v => v + "%", v => { c.FontScale = v; apply(); });
+            Choice(g, "字的边缘", Letters.Names, c.Letters, i => { c.Letters = i; apply(); }); var soft = Note("自动：缩放在 125% 以上的高分屏用柔和，普通屏幕用锐利。"); soft.Margin = new Thickness(9, 0, 9, 9); g.Children.Add(soft);
 
             Heading(p, "外观预设");
             g = Group(p);

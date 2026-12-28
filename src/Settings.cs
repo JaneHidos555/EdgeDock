@@ -12,7 +12,7 @@ namespace EdgeDock
     {
         bool settingsOpen;
         double settingsScroll, navScroll;
-        int settingsPage; const int StashAt = 10, TeamsAt = 11, PluginsAt = 12;
+        int settingsPage; const int SitesAt = 9, StashAt = 10, TeamsAt = 11, PluginsAt = 12;
         const double NavW = 138;
         // Symbol, name, and the heading that comes before it.
         static readonly string[][] Pages =
@@ -31,7 +31,7 @@ namespace EdgeDock
         void ShowSettings()
         {
             bool opening = !flyShown;
-            settingsOpen = true; stashOpen = centerOpen = launchOpen = false; flyItem = null;
+            settingsOpen = true; stashOpen = centerOpen = launchOpen = notesOpen = false; flyItem = null;
             var p = new StackPanel { Margin = new Thickness(14, 0, 14, 16) };
             var fill = new Action<Panel>[] { GeneralPage, KeysPage, AlertSettings, PlacePage, ComePage, ContentPage, WindowsPage, AppearancePage, MotionPage, SitesPage, StashPage, TeamsPage, PluginsPage, AboutPage };
             fill[settingsPage](p);
@@ -146,8 +146,10 @@ namespace EdgeDock
             Block(g, "时间日期", "clock");
             Block(g, "控制中心", "center");
             Block(g, "系统托盘图标", "tray");
-            Block(g, "任务管理器小组件", "perf");
+            Block(g, "CPU 和内存小组件", "perf");
+            Block(g, "返回桌面按钮", "desk");
             Block(g, "工作区", "spaces");
+            NoteSettings(g);
             Toggle(g, "文件架图标下面显示名字", Store.C.ShelfNames, v => { Store.C.ShelfNames = v; Changed(); RebuildRail(); });
 #if !WIN7
             Part(g, "正在播放的音乐", "media");
@@ -182,6 +184,7 @@ namespace EdgeDock
                 Entry(g, a.Name, null, () => { c.Apps.Remove(a); Changed(); });
             }
             Link(g, "\uE710", "固定应用…", PinApps);
+            FindSettings(p);
         }
 
         // Parts of the panel itself, which is built anew after a change.

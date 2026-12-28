@@ -90,7 +90,7 @@ namespace EdgeDock
             if (!app && !Store.C.Shelf.Contains(it)) { CloseFlyout(); return; }
             bool opening = !flyShown;
             double at = skinFor == it && flyScroll != null ? flyScroll.VerticalOffset : 0;
-            flyItem = skinFor = it; settingsOpen = stashOpen = centerOpen = launchOpen = false;
+            flyItem = skinFor = it; settingsOpen = stashOpen = centerOpen = launchOpen = notesOpen = false;
             var p = new StackPanel { Margin = new Thickness(14, 0, 14, 16) };
             Action done = SaveShelf;
             if (app) done = () => { Store.Save(); signature = null; Apply(snap); ShowSkin(it); };

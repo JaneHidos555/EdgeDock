@@ -237,7 +237,7 @@ namespace EdgeDock
                     }
                     for (int c = 0; c < 4; c++) b[(y * W + x) * 4 + c] = (byte)Math.Min(255, Math.Round(sum[c] / (fx * fy)));
                 }
-            // Averaging softens, so the edges are brought back a little.
+            // Averaging softens, so the edges are brought back a little. On a fine screen hardly: there it shows as jagged edges.
             var e = (byte[])b.Clone();
             for (int y = 0; y < H; y++)
                 for (int x = 0; x < W; x++)
@@ -246,7 +246,7 @@ namespace EdgeDock
                     for (int c = 3; c >= 0; c--)
                     {
                         int near = b[(y > 0 ? o - W * 4 : o) + c] + b[(y < H - 1 ? o + W * 4 : o) + c] + b[(x > 0 ? o - 4 : o) + c] + b[(x < W - 1 ? o + 4 : o) + c];
-                        e[o + c] = (byte)Math.Max(0, Math.Min(top, Math.Round(b[o + c] + 0.6 * (b[o + c] - near / 4.0))));
+                        e[o + c] = (byte)Math.Max(0, Math.Min(top, Math.Round(b[o + c] + (Scale >= 1.2 ? 0.2 : 0.6) * (b[o + c] - near / 4.0))));
                         if (c == 3 && s.Format == PixelFormats.Pbgra32) top = e[o + 3]; // a colour never exceeds its opacity
                     }
                 }

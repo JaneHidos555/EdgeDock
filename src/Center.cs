@@ -144,7 +144,7 @@ namespace EdgeDock
         void ShowCenter()
         {
             bool opening = !flyShown;
-            centerOpen = true; settingsOpen = stashOpen = launchOpen = false; flyItem = null;
+            centerOpen = true; settingsOpen = stashOpen = launchOpen = notesOpen = false; flyItem = null;
             if (centerPage == "sound") { SoundPage(opening); return; }
             if (centerPage == "spaces") { SpacesPage(opening); return; }
             if (centerPage == "space") { SpacePage(opening); return; }

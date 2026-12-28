@@ -228,14 +228,14 @@ namespace EdgeDock
         // Takes a zip or a folder and puts the plugin where it belongs. It stays switched off.
         public static Plugin Install(string from, string id = null)
         {
-            Directory.CreateDirectory(Home); string temp = Path.Combine(Home, "." + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Home); string mark = Guid.NewGuid().ToString("N").Substring(0, 8), temp = Path.Combine(Home, "." + mark), work = Path.Combine(Path.GetTempPath(), "portside-" + mark); // unpacked where the paths are short
             try
             {
                 string dir = from; Directory.CreateDirectory(temp);
                 if (!Directory.Exists(from))
                 {
                     if (new FileInfo(from).Length > Largest) throw new Plain("文件太大了，插件不能超过 20 MB");
-                    string z = Path.Combine(temp, "p.zip"); File.Copy(from, z);
+                    Directory.CreateDirectory(work); string z = Path.Combine(work, "p.zip"); File.Copy(from, z);
                     try { dir = Zip.Unpack(z, new Zip.Job()); } catch (InvalidDataException) { throw new Plain("这个压缩包打不开"); }
                     if (!Directory.Exists(dir)) throw new Plain("里面没有 plugin.json，这不是插件");
                 }
@@ -253,7 +253,11 @@ namespace EdgeDock
                 try { Directory.Move(next, to); } catch (Exception) { if (had) Directory.Move(old, to); throw; }
                 Scan(); return All.First(x => x.Id == p.Id);
             }
-            finally { try { Directory.Delete(temp, true); } catch (Exception e) { Util.Log(e); } }
+            catch (Exception e)
+            {
+                if ((e is PathTooLongException || e is DirectoryNotFoundException) && Home.Length > 150) { Util.Log(e); throw new Plain("Portside 所在的文件夹太深了，换到浅一点的位置再装"); } throw;
+            }
+            finally { foreach (string x in new[] { temp, work }) try { if (Directory.Exists(x)) Directory.Delete(x, true); } catch (Exception e) { Util.Log(e); } }
         }
 
         public static List<Offered> Offers()

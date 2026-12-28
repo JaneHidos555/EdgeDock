@@ -129,11 +129,13 @@ namespace EdgeDock
             }
             else if (FindWindowEx(IntPtr.Zero, IntPtr.Zero, Cls, null) != window) Front();
             double age = (DateTime.UtcNow - since).TotalSeconds;
-            if (age > 5 && quick != null && quick.Interval != 500) quick.Interval = 500;
-            if (age > (compared == 0 ? 3 : compared == 1 ? 9 : 60 * (compared - 1)))
+            if (age > 5 && quick != null && quick.Interval != 250) quick.Interval = 250;
+            // While somebody is looking at the icons, those of programs started meanwhile are there within seconds.
+            bool seen = compared > 1 && looked && (DateTime.UtcNow - comparedAt).TotalSeconds > (listed ? 4 : 12);
+            if (seen || (compared < 2 ? age > (compared == 0 ? 3 : 9) : (DateTime.UtcNow - comparedAt).TotalSeconds > 60))
             {
-                compared++; bool first = compared == 1;
-                System.Threading.Tasks.Task.Run(() => { try { Compare(first); } catch (Exception e) { Util.Log(e); } }); // asks this very window, so not from here
+                if (comparing) return; comparing = true; looked = false; comparedAt = DateTime.UtcNow; compared++; bool first = compared == 1;
+                System.Threading.Tasks.Task.Run(() => { try { Compare(first); } catch (Exception e) { Util.Log(e); } finally { comparing = false; } }); // asks this very window, so not from here
             }
             IntPtr band = GetProp(real, Band);
             if (GetProp(window, Band) != band) SetProp(window, Band, band);
@@ -142,7 +144,8 @@ namespace EdgeDock
 
         // An icon announced in the moment Explorer's window was in front again went past this one. Windows 11 keeps a list of all
         // icons there ever were; those that are in the taskbar now but not here are asked for once more, and nobody else is.
-        static WF.Timer quick; static DateTime since; static int compared;
+        static WF.Timer quick; static DateTime since, comparedAt; static int compared; static volatile bool looked, comparing, listed = true; static HashSet<uint> met; // met: programs seen before, on systems without a list
+        public static void Look() { looked = true; }
         static readonly Dictionary<uint, int> asked = new Dictionary<uint, int>();
         [StructLayout(LayoutKind.Sequential)] struct IDENT { public int size; public IntPtr window; public uint id; public Guid guid; }
         [DllImport("shell32.dll")] static extern int Shell_NotifyIconGetRect(ref IDENT i, out Native.RECT r);
@@ -183,7 +186,13 @@ namespace EdgeDock
         {
             uint shell, me = (uint)System.Diagnostics.Process.GetCurrentProcess().Id; Native.GetWindowThreadProcessId(GetShellWindow(), out shell);
             var has = new HashSet<uint> { shell, me }; lock (gate) foreach (var i in icons) { uint p; Native.GetWindowThreadProcessId(i.Window, out p); has.Add(p); }
-            foreach (var h in Tops())
+            var tops = Tops(); var now = new HashSet<uint>();
+            foreach (var g in tops.GroupBy(h => { uint p; Native.GetWindowThreadProcessId(h, out p); return p; }))
+            {
+                now.Add(g.Key); if (met != null && !met.Contains(g.Key) && !has.Contains(g.Key)) Again(g.Key, g.ToList()); // started meanwhile and not heard of: asked by itself
+            }
+            met = now;
+            foreach (var h in tops)
             {
                 uint pid; Native.GetWindowThreadProcessId(h, out pid); if (has.Contains(pid)) continue;
                 for (uint id = 0; id < 8; id++) if (There(h, id, Guid.Empty)) { StandIn(h, id, Guid.Empty, null); has.Add(pid); break; }
@@ -196,6 +205,7 @@ namespace EdgeDock
             {
                 if (all == null) // older systems: everybody is asked a second time
                 {
+                    listed = false;
                     if (first) { int m = RegisterWindowMessage("TaskbarCreated"); SendNotifyMessage(new IntPtr(0xFFFF), m, IntPtr.Zero, IntPtr.Zero); IntPtr h = IntPtr.Zero; for (int n = 0; n < 5000 && (h = FindWindowEx(new IntPtr(-3), h, null, null)) != IntPtr.Zero; n++) SendNotifyMessage(h, m, IntPtr.Zero, IntPtr.Zero); }
                     else { DropStandIns(); Search(); }
                     return;
@@ -460,6 +470,7 @@ namespace EdgeDock
 
         void RefreshTray()
         {
+            if (shown) Tray.Look();
             var list = Store.C.Hidden.Contains("tray") ? new List<TrayIcon>() : Tray.Icons();
             bool folded = Store.C.Collapsed.Contains(TrayFold);
             trayBox.Visibility = list.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -477,7 +488,7 @@ namespace EdgeDock
             foreach (var i in list) // icons that change, such as a thermometer, only get a new picture
             {
                 var p = trayShown[i.Key];
-                if (p.Key.Source != i.Image) p.Key.Source = i.Image;
+                if (p.Key.Tag != i.Image) Crisp.Show(p.Key, i.Image, Tray.ExeOf(i), 17, K);
                 string tip = i.Tip.Trim().Length > 0 ? i.Tip.Trim() : i.App;
                 if (p.Value.Text != tip) p.Value.Text = tip;
             }

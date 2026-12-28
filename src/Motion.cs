@@ -316,10 +316,18 @@ namespace EdgeDock
             Drawn(() =>
             {
                 if (!shown || ride != null || !moving) return;
-                moving = coming = false; settled = true;
+                moving = coming = false; settled = true; Feel();
                 // What is under the mouse answers first; the list is brought up to date after that.
                 Dispatcher.BeginInvoke(new Action(() => { if (!shown || moving) return; Apply(snap); RefreshMedia(); if (launchOpen) FillApps(); }), DispatcherPriority.Background);
             });
+        }
+
+        [DllImport("user32.dll", EntryPoint = "WindowFromPoint")] static extern IntPtr Under9(Native.POINT p);
+        [DllImport("user32.dll", EntryPoint = "PostMessageW")] static extern bool Tell(IntPtr h, int m, IntPtr w, IntPtr l);
+        void Feel()
+        {
+            Native.POINT c; Native.RECT r; if (!Native.GetCursorPos(out c) || Under9(c) != hwnd || !Native.GetWindowRect(hwnd, out r)) return;
+            Tell(hwnd, 0x200, IntPtr.Zero, new IntPtr((c.Y - r.T) << 16 | (c.X - r.L) & 0xFFFF));
         }
 
         void Go()
@@ -378,7 +386,7 @@ namespace EdgeDock
         {
             if (settingsOpen) return "settings|" + settingsPage;
             if (stashOpen) return "stash|" + (clipOpen ? -1 : StashStore.Chats.IndexOf(StashStore.Chat));
-            if (centerOpen) return "center|" + centerPage; if (launchOpen) return "launch|"; if (skinFor != null) return "skin|";
+            if (centerOpen) return "center|" + centerPage; if (launchOpen) return "launch|"; if (notesOpen) return "notes|"; if (skinFor != null) return "skin|";
             return flyItem == null ? null : "fly" + Store.C.Shelf.IndexOf(flyItem) + "|" + (flyDir ?? flyItem.Path);
         }
 

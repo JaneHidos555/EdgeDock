@@ -59,6 +59,12 @@ namespace EdgeDock
         public bool QuickClose;                              // goes away with the click, not only when the mouse leaves
         public Dictionary<string, int> AppKinds = new Dictionary<string, int>(); // programs the user has put elsewhere in the launcher
         public string StashDir; public int StashDays;        // where the stash keeps its files (null: in the data folder) and for how long (0: for ever)
+        public bool Notes; public int NoteTab, NotePlace = 1, NoteWidth, NoteHeight, NoteHeight2;               // the card with things to do, and which side of it is up
+        public List<string> AppOrder = new List<string>();   // programs as the user has put them, those that are closed just now included
+        public List<AppGroup> AppGroups = new List<AppGroup>(); // groups of the launcher made by the user
+        public bool NoFiles, NoInner;                        // the launcher does not look for files, or not inside them
+        public int CleanAt, CleanEvery;                      // memory is given back by itself: at so many percent, or every so many minutes
+        public int Letters;                                  // 0 by the screen, 1 soft, 2 sharp
         public int SaverLimit = -1;                          // energy saver limit to return to
         public int AppMods = 1, AppKey = 0x51;               // Alt + Q opens the launcher
         public List<AppUse> Uses = new List<AppUse>();       // what was opened from it
@@ -98,9 +104,16 @@ namespace EdgeDock
             if (C == null) { C = Defaults(); Save(); }
 #endif
             if (C.NoPeek && !File.ReadAllText(FilePath).Contains("\"NoAppPeek\"")) C.NoAppPeek = true; // one switch for both until 1.7.6
+            try { Pages(); } catch (Exception e) { Util.Log(e); }
             C.ShowDelay = C.ShowDelay == 90 ? 0 : C.ShowDelay == 250 ? 150 : C.ShowDelay == 500 ? 400 : C.ShowDelay; // the three speeds of earlier versions
         }
         public static void Save() { Write(FilePath, C); }
+        // Pages pinned by earlier versions, which took them all for one program.
+        static void Pages()
+        {
+            foreach (var a in C.Apps.Where(x => string.IsNullOrEmpty(x.Aumid) && x.Exe != null && x.Exe.EndsWith("_proxy.exe", StringComparison.OrdinalIgnoreCase) && File.Exists(x.Path)).ToList())
+            { var n = Util.AppFromFile(a.Path); if (n != null && n.Aumid != null) { a.Exe = n.Exe; a.Aumid = n.Aumid; } }
+        }
 
         public static T Read<T>(string file) where T : class
         {
@@ -187,9 +200,16 @@ namespace EdgeDock
         // Some programs from the Store (Muse) carry no icon in the exe, only in their package.
         public static bool HasIcon(string exe) { return hasIcon.GetOrAdd(exe, x => ExtractIconEx(x, -1, IntPtr.Zero, IntPtr.Zero, 0) > 0); }
 
+        // The names browsers give their windows: "MSEdge", "Chrome.UserData.Profile2"; with "_crx_" or the address of a page in it, it is a page that was made an app.
+        static readonly System.Text.RegularExpressions.Regex OwnWindow = new System.Text.RegularExpressions.Regex(@"^[^.!]+(\.(UserData|Default|Profile)[^!]*)?$|^(Mozilla|Microsoft\.MicrosoftEdge)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        public static bool IsPage(string aumid) { return !string.IsNullOrEmpty(aumid) && (aumid.IndexOf("_crx_", StringComparison.OrdinalIgnoreCase) >= 0 || !OwnWindow.IsMatch(aumid)); }
+        static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> pages = new System.Collections.Concurrent.ConcurrentDictionary<string, string>();
+        public static string PageName(string aumid) { string n = pages.GetOrAdd(aumid, a => Native.AppTitle(a) ?? ""); return n.Length == 0 ? null : n; }
+
         // Prefer the exe's own icon: the Store variant can be plain white, made for a dark taskbar.
         public static string IconOf(string exe, string aumid)
         {
+            if (!string.IsNullOrEmpty(aumid) && Scanner.IsBrowser(exe) && IsPage(aumid)) return PageName(aumid) != null ? "shell:AppsFolder\\" + aumid : exe;
             bool host = exe != null && exe.EndsWith("\\ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase);
             if (string.IsNullOrEmpty(aumid) || (!host && File.Exists(exe) && HasIcon(exe))) return exe;
             return "shell:AppsFolder\\" + aumid;
@@ -197,20 +217,26 @@ namespace EdgeDock
 
         public static AppItem AppFromFile(string file)
         {
-            string exe = file;
+            string exe = file, page = null;
             if (file.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
             {
                 try
                 {
                     dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
                     exe = (string)sh.CreateShortcut(file).TargetPath;
+                    // The shortcut of such a page leads to a helper all of them share; what it stands for is written beside it.
+                    if (exe != null && exe.EndsWith("_proxy.exe", StringComparison.OrdinalIgnoreCase))
+                    {
+                        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")); string id = shell.NameSpace(Path.GetDirectoryName(file)).ParseName(Path.GetFileName(file)).ExtendedProperty("System.AppUserModel.ID") as string;
+                        string main = exe.Substring(0, exe.Length - 10) + ".exe"; if (IsPage(id) && File.Exists(main)) { exe = main; page = id; }
+                    }
                 }
                 catch (Exception e) { Log(e); return null; }
                 if (string.IsNullOrEmpty(exe) && Path.GetFileName(file).IndexOf("Explorer", StringComparison.OrdinalIgnoreCase) >= 0)
                     exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
             }
             if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return null;
-            return new AppItem { Name = Path.GetFileNameWithoutExtension(file), Path = file, Exe = exe };
+            return new AppItem { Name = Path.GetFileNameWithoutExtension(file), Path = file, Exe = exe, Aumid = page };
         }
 
         public static string Ago(DateTime t)

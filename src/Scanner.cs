@@ -182,6 +182,7 @@ namespace EdgeDock
         {
             if (w.Proc == "applicationframehost") return w.Title;
             string n;
+            if (w.Aumid != null && IsBrowser(w.Exe) && Util.IsPage(w.Aumid)) return Util.PageName(w.Aumid) ?? Unread.Replace(w.Title, "");
             if (names.TryGetValue(w.Exe, out n)) return n;
             try { n = FileVersionInfo.GetVersionInfo(w.Exe).FileDescription; } catch (Exception) { }
             if (!string.IsNullOrEmpty(w.Aumid) && File.Exists(w.Exe) && !Util.HasIcon(w.Exe)) n = Native.AppTitle(w.Aumid) ?? n; // "Muse", not "Muse.Root"
@@ -213,7 +214,9 @@ namespace EdgeDock
                     string exe = sb.ToString(), aumid = null;
                     int m = 256; var am = new StringBuilder(m);
                     if (Native.GetApplicationUserModelId(p, ref m, am) == 0) aumid = am.ToString();
-                    if (aumid == null && exe.EndsWith("\\ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase)) aumid = Native.WindowAumid(h);
+                    if (aumid == null && (exe.EndsWith("\\ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase))) aumid = Native.WindowAumid(h);
+                    // A web page kept as an app runs in the browser, but has its own icon in the taskbar and so it has here: otherwise a click on the browser brings the page.
+                    if (aumid == null && IsBrowser(exe)) { string own = Native.WindowAumid(h); if (Util.IsPage(own)) aumid = own; }
                     r.Add(new Win { H = h, Title = title, Exe = exe, Aumid = aumid, Pid = pid, Proc = Path.GetFileNameWithoutExtension(exe).ToLowerInvariant() });
                 }
                 finally { Native.CloseHandle(p); }

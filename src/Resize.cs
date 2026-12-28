@@ -15,7 +15,7 @@ namespace EdgeDock
         double PanelW { get { return Flat ? Wide(Here0) : Pole ? PoleW : SideW; } }
         static double SideW { get { return Math.Max(MinWide, Math.Min(MaxWide, Store.C.PanelWidth)); } }
         double MainW { get { return PanelW - RailW; } }
-        int MaxHigh { get { return (int)((shown ? area.Height : System.Windows.Forms.Screen.PrimaryScreen.WorkingArea.Height) / K - 40); } }
+        int MaxHigh { get { return (int)((shown ? area.Height : System.Windows.Forms.Screen.PrimaryScreen.WorkingArea.Height) / K - 40 - NoteRoom); } }
         FrameworkElement panelShadow, flyShadow;
 
         // The panel stays centred, so its height grows on both sides at once.
@@ -90,7 +90,7 @@ namespace EdgeDock
             if (Flat)
             {
                 if (Math.Abs(w - PanelW) >= 1) Store.C.FlatWidth = (int)Math.Round(Math.Max(MinFlat, Math.Min(MaxFlat, w))); if (Math.Abs(h - panel.Height) >= 1) Store.C.FlatHeight = (int)Math.Round(Math.Max(MinLow, Math.Min(MaxLow, h)));
-                Sizes(area); return;
+                Sizes(area); PlaceNotes(); return;
             }
             if (Pole) { Store.C.PanelWidth = (int)Math.Round(Math.Max(PoleBody > 230 || w > PanelW ? 302 : MinWide, Math.Min(MaxWide, w - PoleBar - 10 + RailW))); Sizes(area); Refit(); return; }
             Store.C.PanelWidth = (int)Math.Round(Math.Max(MinWide, Math.Min(MaxWide, w)));
@@ -104,7 +104,7 @@ namespace EdgeDock
             flyout.Margin = From(Gap + PanelW + Gap);
             panelShadow.Width = PanelW + 48;
             flyShadow.Margin = From(Gap + PanelW + Gap - 24, 24); pageGrip.Margin = From(PageAt + FlyW - 6);
-            FitTiles();
+            FitTiles(); Settle(); PlaceNotes();
         }
 
         // Spreads the symbols over the whole width.
@@ -144,7 +144,7 @@ namespace EdgeDock
             line("CPU", true); line("内存", false);
             var b = Ui.Hoverable(p, 11);
             b.Padding = Board ? new Thickness(6, 1, 6, 1) : new Thickness(6, 6, 6, 7); b.HorizontalAlignment = HorizontalAlignment.Center; b.Margin = new Thickness(0, 4, 0, 4);
-            Ui.Tip(b, "打开任务管理器", PlacementMode.Right);
+            Ui.Tip(b, "点一下打开任务管理器，右键清理内存", PlacementMode.Right); b.MouseRightButtonUp += (s, e) => { e.Handled = true; MemoryMenu(b); };
             Ui.Click(b, () => { Util.Start("taskmgr.exe"); Leave(); });
             if (Store.C.Hidden.Contains("perf")) b.Visibility = Visibility.Collapsed;
             loadAt = DateTime.MinValue; ReadLoad();

@@ -47,7 +47,7 @@ namespace EdgeDock
             var v = alone ? Visibility.Collapsed : Visibility.Visible;
             panel.Visibility = v; grips.Visibility = v; // the shadow goes with it
             Settle();
-            FitPage();
+            FitPage(); PlaceNotes();
             if (flyShown) Glaze(flyout, PageAt, FlyW);
             scanner.Active = shown && !alone; if (scanner.Active) scanner.Wake(); // nobody sees the list
         }
@@ -56,6 +56,7 @@ namespace EdgeDock
             if (flyout.Width != FlyW) { flyout.Width = FlyW; flyShadow.Width = FlyW + 48; }
             if (Flat) { flyout.Height = PageTall(Here0); Settle(); } else pageGrip.Margin = PageFrom(PageAt + FlyW - 6);
             pageGrip.Visibility = stashOpen && flyShown && !Isle ? Visibility.Visible : Visibility.Collapsed;
+            PlaceNotes();
             Widen(Math.Max(2 * Gap + PanelW, PageAt) + FlyW + 60);
         }
 

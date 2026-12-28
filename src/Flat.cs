@@ -126,11 +126,11 @@ namespace EdgeDock
             return p;
         }
 
-        FrameworkElement Lying(Border shelf, FrameworkElement clock, FrameworkElement stash, FrameworkElement find, StackPanel foot, FrameworkElement tray)
+        FrameworkElement Lying(Border shelf, FrameworkElement clock, FrameworkElement stash, FrameworkElement find, StackPanel foot, FrameworkElement tray, FrameworkElement todo)
         {
             var hidden = Store.C.Hidden; bool top = Side == AtTop; double r = Math.Max(0, Store.C.Radius - 1);
             var old = foot.Children.Cast<FrameworkElement>().ToList(); foot.Children.Clear();
-            var meter = old[0]; var gear = old.Last(); var bar = old.First(b => (b.Tag as string) == "taskbar");
+            var meter = old[0]; var gear = old.Last(); var bar = old.First(b => (b.Tag as string) == "taskbar"); var desk = old.First(b => (b.Tag as string) == "desk");
             var center = hidden.Contains("clock") && !hidden.Contains("center") ? Ui.Button("\uE9E9", "控制中心", ToggleCenter, 40, 16) : null;
             var spaces = hidden.Contains("spaces") ? null : Ui.Button("\uE737", "工作区：保存一组窗口，一键恢复", ToggleSpaces, 40, 16);
             var plus = Ui.Button("\uE710", "添加到文件架", AddMenu, 40, 16);
@@ -150,7 +150,7 @@ namespace EdgeDock
                 // Only folders at the side, everything to press in one line at the top.
                 var side = (DockPanel)shelf.Child; side.Children.Clear(); rail.Margin = new Thickness(0, 8, 0, 8); side.Children.Add(Fade(Scroll(rail)));
                 clock.Margin = new Thickness(0, 0, 0, 8); clock.HorizontalAlignment = HorizontalAlignment.Left;
-                var head = new DockPanel(); var more = Line2(stash, find, meter, center, plus, spaces, bar, pinMark, gear); more.Margin = new Thickness(0, 0, 0, 8); DockPanel.SetDock(more, Dock.Right); head.Children.Add(more); head.Children.Add(clock); flatHead = head;
+                var head = new DockPanel(); var more = Line2(stash, find, todo, meter, center, plus, spaces, bar, desk, pinMark, gear); more.Margin = new Thickness(0, 0, 0, 8); DockPanel.SetDock(more, Dock.Right); head.Children.Add(more); head.Children.Add(clock); flatHead = head;
                 var main = new DockPanel { Margin = new Thickness(14, 10, 12, 12) }; DockPanel.SetDock(head, Dock.Top); main.Children.Add(head);
                 var a = apps(); a.Margin = new Thickness(0, 0, 10, 0); DockPanel.SetDock(a, Dock.Left); if (!Listed) a.Margin = new Thickness(); main.Children.Add(a); var list = Sheet(BuildSections()); list.Padding = new Thickness(7, 6, 7, 6); if (Listed) main.Children.Add(list);
                 var all = new DockPanel(); DockPanel.SetDock(shelf, Dock.Left); all.Children.Add(shelf); all.Children.Add(main); return all;
@@ -161,9 +161,9 @@ namespace EdgeDock
             if (Board)
             {
                 shelf.Height = ShelfH; shelf.Background = Theme.Card; shelf.BorderBrush = Theme.Stroke; shelf.BorderThickness = new Thickness(1); shelf.CornerRadius = new CornerRadius(16);
-                var row = new DockPanel { Margin = new Thickness(6, 0, 6, 0) }; var more = Line2(meter, plus, spaces, bar); DockPanel.SetDock(more, Dock.Right); row.Children.Add(more); row.Children.Add(Sideways(rail)); shelf.Child = row; Lift(shelf);
+                var row = new DockPanel { Margin = new Thickness(6, 0, 6, 0) }; var more = Line2(meter, plus, spaces, bar, desk); DockPanel.SetDock(more, Dock.Right); row.Children.Add(more); row.Children.Add(Sideways(rail)); shelf.Child = row; Lift(shelf);
                 var left = new DockPanel { Width = TimeW, Margin = new Thickness(0, 0, 10, 0) };
-                var keys = Sheet(Line2(stash, find, center, gear, pinMark)); keys.Height = 48; DockPanel.SetDock(keys, Dock.Bottom); left.Children.Add(keys);
+                var keys = Sheet(Line2(stash, find, todo, center, gear, pinMark)); keys.Height = 48; DockPanel.SetDock(keys, Dock.Bottom); left.Children.Add(keys);
                 clock.Margin = new Thickness(); clock.VerticalAlignment = VerticalAlignment.Stretch; ((FrameworkElement)((Border)clock).Child).VerticalAlignment = VerticalAlignment.Center;
                 flatHead = clock; var face = Sheet(clock); face.Padding = new Thickness(5); face.Margin = new Thickness(0, 0, 0, 8); face.Visibility = clock.Visibility; left.Children.Add(face);
                 if (hidden.Contains("clock")) left.LastChildFill = false;
@@ -178,7 +178,7 @@ namespace EdgeDock
             if (Pole) clock.Margin = new Thickness(0, 0, 0, 2); else clock.Margin = new Thickness(6, 0, 0, 0); clock.VerticalAlignment = VerticalAlignment.Center;
             var tabs = new StackPanel { Orientation = Pole ? Orientation.Vertical : Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
             foreach (var x in new[] { stash, find }) { x.Margin = Pole ? new Thickness(0, 1, 0, 1) : new Thickness(1, 0, 1, 0); x.HorizontalAlignment = HorizontalAlignment.Center; tabs.Children.Add(x); }
-            foreach (var x in new[] { "apps|\uE71D|应用", "wins|\uE7C4|窗口", "files|\uE8B7|文件架" }) { var q = x.Split('|'); tabs.Children.Add(IsleTab(q[0], q[1], q[2])); }
+            foreach (var x in new[] { "apps|\uE71D|应用", "wins|\uE7C4|窗口", "files|\uE8B7|文件架", "notes|\uE73E|待办" }) { if (x.StartsWith("notes") && NoteAt != NotePage) continue; var q = x.Split('|'); tabs.Children.Add(IsleTab(q[0], q[1], q[2])); }
             var ends = Line2(pinMark, center, gear); FrameworkElement strip;
             if (Pole)
             {
@@ -189,10 +189,10 @@ namespace EdgeDock
             isleBar = strip; Lift(strip);
             // The shelf in rows of five, and below it one line from edge to edge.
             shelf.Background = Brushes.Transparent; var files = new DockPanel(); var folders = Sheet(Scroll(rail)); folders.Padding = new Thickness(5, 6, 5, 4);
-            var tools = new DockPanel { Margin = new Thickness(8, 0, 6, 0) }; var keys2 = Line2(plus, spaces, bar); DockPanel.SetDock(keys2, meter.Visibility == Visibility.Visible && !Pole ? Dock.Right : Pole ? Dock.Bottom : Dock.Top); tools.Children.Add(keys2);
+            var tools = new DockPanel { Margin = new Thickness(8, 0, 6, 0) }; var keys2 = Line2(plus, spaces, bar, desk); DockPanel.SetDock(keys2, meter.Visibility == Visibility.Visible && !Pole ? Dock.Right : Pole ? Dock.Bottom : Dock.Top); tools.Children.Add(keys2);
             if (meter.Visibility == Visibility.Visible) { meter.Margin = new Thickness(); meter.HorizontalAlignment = Pole ? HorizontalAlignment.Center : HorizontalAlignment.Left; meter.VerticalAlignment = VerticalAlignment.Center; tools.Children.Add(meter); }
             var line = Sheet(tools); line.Height = Pole && meter.Visibility == Visibility.Visible ? 80 : 42; line.Margin = new Thickness(0, 6, 0, 0); DockPanel.SetDock(line, Dock.Bottom); files.Children.Add(line); files.Children.Add(folders); shelf.Child = files;
-            isles["apps"] = apps(); isles["wins"] = BuildSections(); isles["files"] = shelf;
+            isles["apps"] = apps(); isles["wins"] = BuildSections(); isles["files"] = shelf; if (NoteAt == NotePage) { var v = View(2, false); v.Scroll.MaxHeight = Pole ? 260 : 150; isles["notes"] = Sheet(v.Root); } else if (isle == "notes") isle = "";
             var bodies = isleBodies = new Grid { Width = BodyW, HorizontalAlignment = Pole ? Along : HorizontalAlignment.Center, Margin = Pole ? OnRight ? new Thickness(10, 10, 0, 10) : new Thickness(0, 10, 10, 10) : top ? new Thickness(0, 0, 0, 10) : new Thickness(0, 10, 0, 0) };
             foreach (var x in isles) { x.Value.Visibility = x.Key == isle ? Visibility.Visible : Visibility.Collapsed; bodies.Children.Add(x.Value); }
             var whole = new DockPanel { ClipToBounds = true }; DockPanel.SetDock(strip, Pole ? OnRight ? Dock.Right : Dock.Left : top ? Dock.Top : Dock.Bottom); whole.Children.Add(strip); whole.Children.Add(bodies);
@@ -209,7 +209,7 @@ namespace EdgeDock
             var two = new StackPanel(); two.Children.Add(gridHead); two.Children.Add(gridCard); var apps = Sheet(two); apps.Padding = new Thickness(6, 5, 6, 3); apps.Margin = under; with(apps, gridHead);
             var icons = Sheet(tray); icons.Padding = new Thickness(6, 5, 6, 4); icons.Margin = new Thickness(0, 8, 0, 0); with(icons, tray);
             var list = Sheet(BuildSections()); list.Padding = new Thickness(6, 0, 6, 4);
-            var main = new DockPanel(); foreach (var x in new FrameworkElement[] { time, mediaCard, apps }) { DockPanel.SetDock(x, Dock.Top); main.Children.Add(x); }
+            var main = new DockPanel(); Border strip = null; if (NoteAt == NoteUnder) { strip = NoteStrip(); strip.Margin = under; } foreach (var x in new FrameworkElement[] { time, strip, mediaCard, apps }.Where(q => q != null)) { DockPanel.SetDock(x, Dock.Top); main.Children.Add(x); }
             DockPanel.SetDock(icons, Dock.Bottom); main.Children.Add(icons); main.Children.Add(list);
             var all = new DockPanel { Margin = new Thickness(8) }; DockPanel.SetDock(shelf, OnRight ? Dock.Right : Dock.Left); all.Children.Add(shelf); all.Children.Add(main); return all;
         }

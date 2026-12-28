@@ -9,7 +9,7 @@ using WF = System.Windows.Forms;
 // The program is called Portside. The assembly inside keeps the first name, EdgeDock: versions before 2.4 check it when they update (see NewName).
 [assembly: AssemblyTitle("Portside")]
 [assembly: AssemblyProduct("Portside")]
-[assembly: AssemblyVersion("2.6.0.0")]
+[assembly: AssemblyVersion("2.8.1.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")] // turns on scaling per screen
 
 namespace EdgeDock
@@ -48,7 +48,7 @@ namespace EdgeDock
         public static void Main()
         {
 #endif
-            if (SaverSwitch.Handle(Environment.GetCommandLineArgs())) return;
+            if (SaverSwitch.Handle(Environment.GetCommandLineArgs()) || Memory.Handle(Environment.GetCommandLineArgs())) return;
             bool quiet = Updater.Arrive(), first;
             // Starting it a second time just opens the panel of the running one.
             var signal = new EventWaitHandle(false, EventResetMode.AutoReset, "EdgeDock.Show" + Environment.GetEnvironmentVariable("EDGEDOCK_INSTANCE"), out first);

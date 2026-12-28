@@ -287,7 +287,7 @@ namespace EdgeDock
         void ShowStash()
         {
             bool opening = !flyShown;
-            stashOpen = true; settingsOpen = centerOpen = launchOpen = false; flyItem = null;
+            stashOpen = true; settingsOpen = centerOpen = launchOpen = notesOpen = false; flyItem = null;
             var items = StashShown();
 
             var head = new DockPanel { Margin = new Thickness(18, 14, 12, 8) };
@@ -747,6 +747,7 @@ namespace EdgeDock
         DateTime wrote;
         bool Typing()
         {
+            if (Keyboard.FocusedElement is NoteInput) return NoteTyping;
             if (Addressing) return Native.GetForegroundWindow() == hwnd && (DateTime.UtcNow - wrote).TotalSeconds < (addrText.Length > 0 && !(flyItem != null && Same(addrText, flyDir ?? flyItem.Path ?? "")) ? 30 : 5);
             if (launchOpen) return launchInput.IsKeyboardFocused && Native.GetForegroundWindow() == hwnd && (query.Length > 0 || (DateTime.UtcNow - wrote).TotalSeconds < 10);
             return stashOpen && stashInput != null && stashInput.IsKeyboardFocused && Native.GetForegroundWindow() == hwnd && (draft.Length > 0 || (DateTime.UtcNow - wrote).TotalSeconds < 5);

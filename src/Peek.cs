@@ -86,7 +86,7 @@ namespace EdgeDock
         void Peekable(FrameworkElement b, Row r)
         {
             b.MouseEnter += (s, e) => AimPeek(b, r, null);
-            b.MouseLeave += (s, e) => { if (peekRow != b) return; peekRow = null; LaterEndPeek(); };
+            b.MouseLeave += (s, e) => { if (peekRow != b) return; peekRow = null; peekLeft = DateTime.UtcNow; LaterEndPeek(); };
             b.PreviewMouseDown += (s, e) => { EndPeek(); Native.GetCursorPos(out clicked); };
         }
 
@@ -98,6 +98,8 @@ namespace EdgeDock
             clicked.X = int.MinValue;
             peekRow = b; peekFor = r; peekApp = app;
             if (peekTimer == null) { peekTimer = new DispatcherTimer(); peekTimer.Tick += (x, y) => { peekTimer.Stop(); ShowPeek(); }; }
+            string aim = app != null ? "app:" + app.Key : r.Shot; bool again = aim == peekAim && peekTimer.IsEnabled && (DateTime.UtcNow - peekLeft).TotalMilliseconds < 200; peekAim = aim;
+            if (again) return; // only lost for an instant: the time goes on
             peekTimer.Stop();
             if (peek != null && peek.IsVisible && peek.Source == (app != null ? "app:" + app.Key : r.Shot)) return; // the list was redrawn under the mouse
             // Quick from one to the next, but on the way to the windows of a program the mouse passes other icons.
@@ -113,10 +115,13 @@ namespace EdgeDock
             peek.MouseLeave += (s, e) => LaterEndPeek();
         }
 
+        string peekAim; DateTime peekLeft;
         void ShowPeek()
         {
             var b = peekRow;
-            if (b == null || !shown || hold > 0 || moving || !b.IsVisible || (peekApp == null && !Native.IsWindow(peekFor.Peek))) return;
+            if (b == null && shown && (DateTime.UtcNow - peekLeft).TotalMilliseconds < 200) { peekTimer.Interval = TimeSpan.FromMilliseconds(30); peekTimer.Start(); return; }
+            if (b != null && shown && moving && b.IsVisible) { peekTimer.Interval = TimeSpan.FromMilliseconds(60); peekTimer.Start(); return; } // still arriving: in a moment
+            if (b == null || !shown || hold > 0 || !b.IsVisible || (peekApp == null && !Native.IsWindow(peekFor.Peek))) return;
             var side = flyShown ? flyout : panel;
             int left = (int)side.PointToScreen(new Point(OnRight ? -10 : side.ActualWidth + 10, 0)).X, middle = (int)b.PointToScreen(new Point(0, b.ActualHeight / 2)).Y;
             if (Flat) { left = (int)b.PointToScreen(new Point(b.ActualWidth / 2, 0)).X; middle = (int)panel.PointToScreen(new Point(0, Side == AtTop ? panel.ActualHeight + 10 : -10)).Y; }
@@ -128,7 +133,7 @@ namespace EdgeDock
         // A short grace period: moving to the next row, or a redraw of the list, should not make it flicker.
         async void LaterEndPeek()
         {
-            await System.Threading.Tasks.Task.Delay(peek != null && peek.Choosing ? 400 : 130);
+            var left = peekLeft; await System.Threading.Tasks.Task.Delay(peek != null && peek.Choosing ? 400 : 130); if (left != peekLeft) return; // came back meanwhile
             Native.POINT c; Native.GetCursorPos(out c);
             if (peekRow == null && !(peek != null && peek.Under(c))) EndPeek();
         }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -33,7 +33,7 @@ namespace EdgeDock
             for (int n = 2; File.Exists(to) || Directory.Exists(to); n++) to = Path.Combine(dir, stem + " (" + n + ")" + end);
             return to;
         }
-        static string Passing(string dir) { return Path.Combine(dir, ".portside-" + Guid.NewGuid().ToString("N")); }
+        static string Passing(string dir) { return Path.Combine(dir, ".ps-" + Guid.NewGuid().ToString("N").Substring(0, 8)); }
 
         static void Pour(Stream from, Stream to, Job job, Action<byte[], int> each)
         {
