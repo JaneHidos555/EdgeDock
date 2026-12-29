@@ -123,10 +123,19 @@ namespace EdgeDock
             Alerts.Expect(h);
             if (SetForegroundWindow(h) && GetForegroundWindow() == h) return;
             uint pid, me = GetCurrentThreadId(), other = GetWindowThreadProcessId(GetForegroundWindow(), out pid);
-            if (other == 0 || other == me) return;
+            // While something is being dragged the front belongs to where it comes from, and joining that program would disturb it.
+            if (GetAsyncKeyState(1) < 0) { Lift(h); return; }
+            if (other == 0 || other == me) { Lift(h); return; }
             AttachThreadInput(me, other, true);
             SetForegroundWindow(h);
             AttachThreadInput(me, other, false);
+            if (GetForegroundWindow() != h) Lift(h);
+        }
+        // Above the others without becoming the active one: that is allowed at any time.
+        static void Lift(IntPtr h)
+        {
+            if ((GetWindowLong(h, -20) & 8) != 0) return; // always on top anyway
+            SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x4013); SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, 0x4013);
         }
 
         // As its own button would do it. Some programs draw their frame themselves and do not listen to that.

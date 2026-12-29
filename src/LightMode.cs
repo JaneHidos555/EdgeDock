@@ -40,9 +40,10 @@ namespace EdgeDock
         // It hears which window comes to the front. A film or a game that fills the screen later on is looked for now and then.
         void Stand()
         {
-            guard = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1.5) }; guard.Tick += (s, e) => { if (drag < 2 && Covered == IsVisible) LayLight(); }; guard.Start();
+            guard = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1.5) }; guard.Tick += (s, e) => { if (drag < 2 && Covered == IsVisible) LayLight(); else if (IsVisible) upper.Keep(hwnd); }; guard.Start();
             Closed += (s, e) => guard.Stop(); Fill(); LayLight(); Again();
         }
+        readonly OnTop upper = new OnTop(); internal void Woken() { if (IsVisible && drag < 2) upper.Keep(hwnd, true); }
         bool Covered { get { return Native.ForegroundIsFullscreen(Here.Bounds); } }
 
         void LayLight()
@@ -107,7 +108,7 @@ namespace EdgeDock
     public partial class PanelWindow
     {
         const int LightMost = 12; TeamStrip lightStrip; bool onlySettings; IntPtr settingsFront;
-        static readonly int[] LightPages = { 0, 2, 7, 13 }; // what is left to set
+        static readonly int[] LightPages = { 0, 1, 10 }; // what is left to set
         static bool Lean { get { return Store.C.Light; } }
 
         internal Task<bool> KnownOf(Team t) { return scanner.Known(t, teamWindows); }
@@ -134,7 +135,7 @@ namespace EdgeDock
         {
             if (on == Lean) return; var c = Store.C; settingsPage = 0; settingsScroll = 0;
             stashPinned = pinned = false; if (shown) HidePanel(); kept = null;
-            c.Light = on; Store.Save(); SetHotkey(); WatchClips(); alerts.Clear(); ShowAlerts();
+            c.Light = on; Store.Save(); Plugins.Keep(); SetHotkey(); WatchClips(); alerts.Clear(); ShowAlerts();
             if (teamWindow != null) teamWindow.Go(false); if (on && strip != null) strip.Close(); if (!on && lightStrip != null) lightStrip.Close();
             StartLight(); await Task.Delay(350); // until the panel is out of the way
             Turn(); if (on) SettingsOnly(); else { Summon(); if (!settingsOpen) ShowSettings(); }
@@ -223,7 +224,7 @@ namespace EdgeDock
             if (!Lean) return;
             Heading(p, "小图标条"); g = Group(p);
             var pick = Pill("选择…"); Ui.Click(pick, () => PickTeam(Store.C.LightTeam)); Line(g, "放哪些软件", pick, "最多 " + LightMost + " 个。"); Toggle(g, "悬停图标时预览窗口", !Store.C.NoAppPeek, v => { Store.C.NoAppPeek = !v; Store.Save(); if (lightStrip != null) lightStrip.Fill(); });
-            var how = Note("按住顶端的小横条拖到想放的位置，双击它回到屏幕右边。按住图标上下拖，可以换顺序。全屏看视频、玩游戏时会自动藏起来。"); how.Margin = new Thickness(9, 4, 9, 9); g.Children.Add(how);
+            StripRange(g); var how = Note("按住顶端的小横条拖到想放的位置，双击它回到屏幕右边。按住图标上下拖，可以换顺序。全屏看视频、玩游戏时会自动藏起来。"); how.Margin = new Thickness(9, 4, 9, 9); g.Children.Add(how);
         }
     }
 }

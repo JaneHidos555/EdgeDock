@@ -47,6 +47,11 @@ namespace EdgeDock
         public Dictionary<string, string> Alerted = new Dictionary<string, string>(); // those that have called so far, with their names
         public int Side;                                     // edge of the screen: 0 left, 1 right, 2 top, 3 bottom
         public int SideLook = 2;                             // at the left or right: 0 cards, 1 island, 2 drawer
+        public int ShelfGap = 18, TileGap = 14, TrayGap = 11; // how much room is left between them, in pixels
+        public int ShelfSize = 42, TileSize = 28, FileSize = 60, TraySize = 17, ToolSize = 100, StripSize = 100; // how large the icons are; the last two in percent
+        public int BinAt = -1;                               // where on the shelf the recycle bin is, -1: at its end
+        public bool Split, SplitWins;                        // there: programs and windows on two pages, and which one is open
+        public bool Boxes;                                   // cards: each part in a frame of its own
 
         public bool FlatWins, FlatSlim;                      // at the top or bottom: the list of windows beside the programs; FlatSlim: the width has been made to fit without it
         public int IsleWidth, IsleHeight;                    // the island, 0: the usual size
@@ -87,6 +92,8 @@ namespace EdgeDock
         public List<OwnGroup> Groups = new List<OwnGroup>();
         public Dictionary<string, List<string>> Orders = new Dictionary<string, List<string>>(); // hand-arranged rows per section
         public List<string> SectionOrder = new List<string>();
+        public Dictionary<string, int> CardAt = new Dictionary<string, int>(); public List<string> CardOrder = new List<string>(); // where the cards around the panel are
+        public Dictionary<string, Dictionary<string, string>> PluginSet = new Dictionary<string, Dictionary<string, string>>(); // what was chosen for each plugin; @every and @rows are the ones every plugin has
         public Dictionary<string, string> Plugins = new Dictionary<string, string>(); // switched on, with the sum of the files that were agreed to
         public List<string> Hidden = new List<string>();     // parts switched off in the settings
         public List<string> Collapsed = new List<string>();  // folded sections, by title

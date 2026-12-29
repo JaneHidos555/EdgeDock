@@ -47,30 +47,18 @@ namespace EdgeDock
                 return p == NoteUnder && (Flat || Pole) ? NotePage : Pole && p < NotePage ? NoteBeside : Flat && p < NotePage ? p == NoteAbove ? NoteAbove : NoteBeside : p;
             }
         }
-        static bool NoteStacked { get { return !Flat && !Pole && (NoteAt == NoteAbove || NoteAt == NoteBelow || NoteAt == NoteBoth); } }
         // Their sizes, as pulled by the user or left to the program.
         const int NoteLow = 104, NoteTop = 520, NoteThin = 200, NoteBroad = 420;
         static double Pulled(int v, double own, int low, int top) { return v > 0 ? Math.Max(low, Math.Min(top, v)) : own; }
         static double NoteWide { get { return Pulled(Store.C.NoteWidth, 252, NoteThin, NoteBroad); } }
         double NoteFree { get { return Math.Max(180, Here0.Height / K - 40 - 2 * Gap - 484); } } // the panel keeps something for itself
-        double BandUp { get { return NoteAt == NoteBelow ? 0 : Math.Min(Pulled(Store.C.NoteHeight, NoteAt == NoteBoth ? 146 : 164, NoteLow, NoteTop), NoteFree - (NoteAt == NoteBoth ? 90 : 0)); } }
-        double BandDown { get { return NoteAt == NoteAbove ? 0 : NoteAt == NoteBoth ? Math.Min(Pulled(Store.C.NoteHeight2, 146, NoteLow, NoteTop), NoteFree - BandUp) : Math.Min(Pulled(Store.C.NoteHeight, 164, NoteLow, NoteTop), NoteFree); } }
-        // What the panel leaves free for them.
-        double NoteRoom { get { return !NoteStacked ? 0 : BandUp + BandDown + (NoteAt == NoteBoth ? 2 : 1) * Gap; } }
-        double NoteLower(double low)
-        {
-            if (!NoteStacked) return low; double slack = (area.Height / K - PanelHeight(area)) / 2 - Gap;
-            if (NoteAt != NoteBelow) low = Math.Max(low, BandUp + Gap - slack);
-            if (NoteAt != NoteAbove) low = Math.Min(low, slack - BandDown - Gap); return low;
-        }
-
         class NoteCard
         {
-            public DockPanel Body; public Action Put;
+            public DockPanel Body; public Action Put; public string Key; public Plugin Plug; public int Zone, Eff; public double Need, High; // where it is to be and where there is room, see Docks
             public int What; public bool Wide, Folds; public Border Card; public FrameworkElement Shade, Root, Add, Memo; public Panel Head; public StackPanel List; public ScrollViewer Scroll; public NoteInput Box; public TextBlock Count; public string Seen; public object Behind; public double X = double.NaN;
         }
         readonly List<NoteCard> noteViews = new List<NoteCard>(); string noteDraft = ""; bool noteDone, notesOpen; DispatcherTimer noteSaver;
-        static Brush NoteRed { get { return Theme.Dark ? noteRedDark : noteRed; } }
+        static Brush NoteRed { get { return Store.C.Back.Length > 0 ? Theme.Accent /* red does not go with every colour */ : Theme.Dark ? noteRedDark : noteRed; } }
         static Brush Paint(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
         static readonly Brush noteRed = Paint(Color.FromRgb(0xE2, 0x4F, 0x38)), noteRedDark = Paint(Color.FromRgb(0xFF, 0x7B, 0x62));
 
@@ -89,21 +77,6 @@ namespace EdgeDock
 
         // ---------- where they are ----------
 
-        // Built anew together with the panel.
-        void FloatNotes(Grid root)
-        {
-            if (NoteAt < 0 || NoteAt > NoteBoth) return;
-            if (NoteStacked && NoteAt != NoteBoth || Flat) { var v = View(2, !Flat); Float(v, root); }
-            else { Float(View(0, NoteStacked), root); Float(View(1, NoteStacked), root); }
-        }
-        void Float(NoteCard v, Grid root)
-        {
-            v.Card = new Border { CornerRadius = new CornerRadius(Store.C.Radius), Background = Theme.Panel, BorderBrush = Theme.Line, BorderThickness = new Thickness(1), HorizontalAlignment = Along, VerticalAlignment = VerticalAlignment.Top, Width = NoteWide, Height = 164, Child = new Border { Child = v.Root, Background = Theme.Card, CornerRadius = new CornerRadius(Math.Max(0, Store.C.Radius - 1)) }, Tag = "notecard" + v.What };
-            v.Shade = Shadow(v.Card); v.Shade.VerticalAlignment = VerticalAlignment.Top; RenderOptions.SetBitmapScalingMode(v.Root, BitmapScalingMode.Linear); root.Children.Add(v.Shade); root.Children.Add(v.Card);
-            // Edges to pull at: the ones that are free.
-            var inner = v.Card.Child; v.Card.Child = null; var g = new Grid(); g.Children.Add(inner); v.Card.Child = g; int side = NoteStacked ? 0 : Flat ? NoteAt == NoteAbove ? -1 : 1 : Dir, end = NoteStacked ? NoteAt == NoteBelow || v.What == 1 ? 1 : -1 : Side == AtBottom ? -1 : 1;
-            if (side != 0) { g.Children.Add(NoteGrip(v, side, 0)); } g.Children.Add(NoteGrip(v, 0, end)); if (NoteStacked) g.Children.Add(NoteGrip(v, 0, -end)); /* towards the panel too: at the edge of the screen there is no way out */ if (side != 0) g.Children.Add(NoteGrip(v, side, end));
-        }
         FrameworkElement NoteGrip(NoteCard v, int dx, int dy)
         {
             bool corner = dx != 0 && dy != 0, second = v.What == 1; var mark = new Border { Background = Theme.Track, CornerRadius = new CornerRadius(2), Width = dx != 0 ? 4 : 44, Height = dx != 0 ? 44 : 4, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
@@ -121,35 +94,13 @@ namespace EdgeDock
                 if (!on) return; Native.POINT m; Native.GetCursorPos(out m); if (!moved && Math.Abs(m.X - from.X) + Math.Abs(m.Y - from.Y) < 3) return; moved = true;
                 if (dx != 0) c.NoteWidth = (int)Math.Round(Math.Max(NoteThin, Math.Min(NoteBroad, w0 + dx * (m.X - from.X) / K)));
                 if (dy != 0) { int h = (int)Math.Round(Math.Max(NoteLow, Math.Min(NoteTop, h0 + dy * (m.Y - from.Y) / K))); if (second) c.NoteHeight2 = h; else c.NoteHeight = h; }
-                if (NoteStacked) { Sizes(area); Glaze(); } else PlaceNotes();
+                if (v.Eff != 0 && !Flat) { Sizes(area); Glaze(); } else PlaceNotes();
             };
             b.MouseLeftButtonUp += (s, e) => { e.Handled = true; b.ReleaseMouseCapture(); };
             b.LostMouseCapture += (s, e) => { if (!on) return; on = false; held--; if (!moved) return; Store.Save(); Dispatcher.BeginInvoke(new Action(Relayout)); }; return b;
         }
 
-        void PlaceNotes()
-        {
-            var all = noteViews.Where(v => v.Card != null).ToList(); if (all.Count == 0 || panel == null || panel.Child == null) return;
-            double W = Width / Zoom, A = Here0.Height / K, high = panel.Height, top = Side == AtTop ? Gap : Side == AtBottom ? A - Gap - high : (A - high) / 2 + Lower;
-            bool away = alone || NoteAt == NoteBeside && !Flat && flyShown; // a page takes the place beside the panel
-            if (away) { foreach (var v in all) v.Card.Visibility = Visibility.Collapsed; return; }
-            if (NoteStacked)
-            {
-                if (NoteAt == NoteBelow) PutNote(all[0], Gap, top + high + Gap, PanelW, BandDown); else PutNote(all[0], Gap, top - Gap - BandUp, PanelW, BandUp);
-                if (all.Count > 1) PutNote(all[1], Gap, top + high + Gap, PanelW, BandDown); return;
-            }
-            if (Flat)
-            {
-                double w = NoteWide, left = FlatAt - Gap - w, right = FlatAt + PanelW + Gap, h = Math.Min(A - 2 * Gap, Pulled(Store.C.NoteHeight, Isle ? Math.Max(200, high) : high, NoteLow, NoteTop)); bool l = left >= Gap, r = right + w <= W - Gap, under = !l && !r;
-                if (under && flyShown) { all[0].Card.Visibility = Visibility.Collapsed; return; }
-                double x = under ? FlatAt + (PanelW - w) / 2 : NoteAt == NoteAbove ? l ? left : right : r ? right : left, inn = under ? 2 * Gap + high : Gap;
-                PutNote(all[0], x, Side == AtTop ? inn : A - inn - h, w, h); return;
-            }
-            // Two cards one below the other, as high as what is on them.
-            double most = Math.Min(Math.Max(high, 440), A - 2 * Gap), memo = Pulled(Store.C.NoteHeight2, Math.Min(230, Tall(all[1], 96)), NoteLow, NoteTop), todo = Math.Min(A - 3 * Gap - memo, Pulled(Store.C.NoteHeight, Math.Min(Math.Max(NoteLow, most - Gap - memo), Tall(all[0], 120)), NoteLow, NoteTop)), y = Math.Max(Gap, Math.Min(top, A - Gap - todo - Gap - memo));
-            PutNote(all[0], 2 * Gap + PanelW, y, NoteWide, todo); PutNote(all[1], 2 * Gap + PanelW, y + todo + Gap, NoteWide, memo);
-        }
-        static double Tall(NoteCard v, double least) { v.Root.InvalidateMeasure(); v.Root.Measure(new Size(NoteWide - 2, 4000)); double h = v.Root.DesiredSize.Height + 2; v.Root.InvalidateMeasure(); return Math.Max(least, Math.Ceiling(h)); }
+        static double Tall(NoteCard v, double least, double wide = 0) { v.Root.InvalidateMeasure(); v.Root.Measure(new Size((wide > 0 ? wide : NoteWide) - 2, 4000)); double h = v.Root.DesiredSize.Height + 2; v.Root.InvalidateMeasure(); return Math.Max(least, Math.Ceiling(h)); }
 
         void PutNote(NoteCard v, double x, double y, double w, double h)
         {
@@ -172,10 +123,20 @@ namespace EdgeDock
                 }
         }
 
+        static readonly Dictionary<string, ImageSource> art = new Dictionary<string, ImageSource>();
+        static Image ArtAt(string name, double size)
+        {
+            if (!art.ContainsKey(name))
+            {
+                var b = new System.Windows.Media.Imaging.BitmapImage(); using (var s = typeof(PanelWindow).Assembly.GetManifestResourceStream(name + ".png")) { b.BeginInit(); b.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad; b.StreamSource = s; b.EndInit(); } b.Freeze(); art[name] = b;
+            }
+            var i = new Image { Width = size, Height = size, Source = art[name] }; RenderOptions.SetBitmapScalingMode(i, BitmapScalingMode.HighQuality); return i;
+        }
+
         // On a page of its own, like the stash.
         FrameworkElement NoteIcon()
         {
-            var tile = GlassIcon.Plain(((SolidColorBrush)noteRed).Color, "\uE73E", false, Lies ? 36 : 42, K); var g = new Grid { Width = 44, Height = 44 }; g.Children.Add(tile);
+            var tile = ArtAt("todo", Lies ? 34 : 42); var g = new Grid { Width = 44, Height = 44 }; g.Children.Add(tile);
             int n = NoteStore.Book.Todos.Count(t => !t.Done); noteBadge = Ui.Text(n.ToString(), 10.5, Theme.Text, true); noteBadge.Margin = new Thickness(4, 0, 4, 1); noteBadge.HorizontalAlignment = HorizontalAlignment.Center;
             var badge = noteBadgeBox = new Border { Child = noteBadge, MinWidth = 16, Height = 16, CornerRadius = new CornerRadius(8), Background = Theme.Raised, BorderBrush = Theme.Stroke, BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed }; g.Children.Add(badge);
             var b = Ui.Hoverable(g, 12); b.Width = b.Height = 46; b.Margin = new Thickness(0, 0, 0, 4); b.Tag = "noteicon"; Ui.Tip(b, "待办和备忘录", PlacementMode.Right); Ui.Click(b, () => { if (notesOpen) CloseFlyout(); else ShowNotes(); }); return b;
@@ -274,6 +235,7 @@ namespace EdgeDock
 
         void Draw(NoteCard v)
         {
+            if (v.Plug != null) return;
             var book = NoteStore.Book; bool memo = v.What == 1 || v.What == 2 && Store.C.NoteTab == 1; var open = book.Todos.Where(t => !t.Done).ToList(); var done = book.Todos.Where(t => t.Done).ToList(); DrawHead(v, memo, open.Count);
             if (v.Add != null) v.Add.Visibility = memo ? Visibility.Collapsed : Visibility.Visible; v.Scroll.Visibility = memo ? Visibility.Collapsed : Visibility.Visible; if (v.Memo != null) v.Memo.Visibility = memo ? Visibility.Visible : Visibility.Collapsed;
             v.Body.VerticalAlignment = memo || v.Add == null ? VerticalAlignment.Stretch : VerticalAlignment.Top; // the line for a new one follows right after the last
@@ -411,14 +373,14 @@ namespace EdgeDock
             if (Flat) { names.Add(Tuple.Create(NoteBeside, "右边")); names.Add(Tuple.Create(NoteAbove, "左边")); }
             else { names.Add(Tuple.Create(NoteBeside, "旁边")); if (!Pole) { names.Add(Tuple.Create(NoteAbove, "上面")); names.Add(Tuple.Create(NoteBelow, "下面")); names.Add(Tuple.Create(NoteBoth, "上下各一")); } }
             names.Add(Tuple.Create(NotePage, Slender ? "小岛里" : "点图标")); if (!Laid) names.Add(Tuple.Create(NoteUnder, "时间下"));
-            int now = names.FindIndex(x => x.Item1 == NoteAt); var label = Ui.Text("放在哪里", 13, Theme.Text); label.Margin = new Thickness(9, 2, 9, 5); g.Children.Add(label);
+            bool own = HandPlaced && NoteAt <= NoteBoth; int now = own ? -1 : names.FindIndex(x => x.Item1 == NoteAt); var label = Ui.Text("放在哪里", 13, Theme.Text); label.Margin = new Thickness(9, 2, 9, 5); g.Children.Add(label);
             var row = new UniformGrid { Rows = 1 };
             for (int k = 0; k < names.Count; k++)
             {
                 var it = names[k]; bool on = k == now; var b = Ui.Hoverable(Ui.Text(it.Item2, 12, on ? Theme.Text : Theme.Sub, on), 7, on ? Theme.Raised : null); ((TextBlock)b.Child).HorizontalAlignment = HorizontalAlignment.Center; if (on) { b.BorderBrush = Theme.Stroke; b.MouseEnter += (s, e) => b.Background = Theme.Raised; } b.BorderThickness = new Thickness(1); b.Padding = new Thickness(0, 3, 0, 4);
-                Ui.Click(b, () => { if (on) return; Store.C.NotePlace = it.Item1; if (Slender && isle == "notes") isle = ""; Store.Save(); Relayout(); }); row.Children.Add(b);
+                Ui.Click(b, () => { if (on) return; Store.C.NotePlace = it.Item1; foreach (string x in new[] { "note0", "note1", "note2" }) Store.C.CardAt.Remove(Lay + x); if (Slender && isle == "notes") isle = ""; Store.Save(); Relayout(); }); row.Children.Add(b);
             }
-            g.Children.Add(new Border { Background = Theme.Well, CornerRadius = new CornerRadius(9), Padding = new Thickness(2), Margin = new Thickness(9, 0, 9, 9), Child = row, Tag = "noteplaces" });
+            g.Children.Add(new Border { Background = Theme.Well, CornerRadius = new CornerRadius(9), Padding = new Thickness(2), Margin = new Thickness(9, 0, 9, 9), Child = row, Tag = "noteplaces" }); if (NoteAt <= NoteBoth && !Pole) { var t = Note(own ? "已经用鼠标拖到别处了，点上面任一个恢复。" : "按住 Ctrl 拖动卡片，可以放到面板的任意一侧，也能排先后。"); t.Margin = new Thickness(9, -3, 9, 9); g.Children.Add(t); }
         }
     }
 }

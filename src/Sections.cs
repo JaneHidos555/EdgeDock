@@ -196,7 +196,7 @@ namespace EdgeDock
             var head = new StackPanel { Orientation = Orientation.Horizontal };
             if (sec.Icon != null) { var i = AppFace(sec.App, sec.Icon, 15); i.Margin = new Thickness(0, 0, 6, 0); head.Children.Add(i); }
             else if (sec.Glyph != null) { var i = Ui.Glyph(sec.Glyph, 13, Theme.Sub); i.Margin = new Thickness(0, 0, 7, 0); head.Children.Add(i); }
-            head.Children.Add(Ui.Text(sec.Title, 12, sec.Own != null ? Theme.Accent : Theme.Sub, true));
+            head.Children.Add(Ui.Text(sec.Title, 12, sec.Own != null ? Plain ? Theme.Text : Theme.Accent : Theme.Sub, true));
             var chip = new Border { Child = head, Padding = new Thickness(5, 3, 9, 4), HorizontalAlignment = HorizontalAlignment.Left };
             var fold = Ui.Hoverable(Ui.Glyph(folded ? "\uE76C" : "\uE70D", 10, Theme.Sub), 7);
             fold.Width = 30; fold.Height = 24;
@@ -218,7 +218,7 @@ namespace EdgeDock
             sections.Children.Add(bar);
             if (folded) return;
 
-            int limit = Store.C.Rows;
+            int limit = Split ? 999 : Store.C.Rows; // a page of their own has room for all
             bool all = expanded.Contains(sec.Id);
             int shown = all ? sec.Rows.Count : Math.Min(limit, sec.Rows.Count);
             for (int k = 0; k < shown; k++) AddRow(sec, k, k == 0, k == shown - 1 && sec.Rows.Count <= limit);
@@ -362,7 +362,7 @@ namespace EdgeDock
             if (sec.Own == null)
             {
                 if (sec.Id == "Obsidian" && Store.C.Dismissed.Count > 0) m.Items.Add(Ui.Item("找回移除的笔记", () => { Store.C.Dismissed.Clear(); Store.Save(); Redraw(); }));
-                if (sec.Id.StartsWith("plugin:")) m.Items.Add(Ui.Item("管理插件…", () => { settingsPage = PluginsAt; settingsScroll = 0; ShowSettings(); }));
+                if (sec.Id.StartsWith("plugin:")) m.Items.Add(Ui.Item("插件设置…", () => { settingsPage = PluginsAt; settingsScroll = 0; plugOpen = sec.Id.Substring(7); ShowSettings(); }));
                 m.Items.Add(Ui.Item("恢复默认顺序", () => { Store.C.Orders.Remove(sec.Id); Store.Save(); Redraw(); }));
                 return m;
             }

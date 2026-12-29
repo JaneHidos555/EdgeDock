@@ -202,6 +202,7 @@ namespace EdgeDock
         {
             var c = Store.C;
             Heading(p, "窗口怎么排"); var g = Group(p);
+            if (!Laid) Toggle(g, "应用和窗口分成两页", Store.C.Split, v => { Store.C.Split = v; Store.Save(); Relayout(); }, "面板上方多一个切换，一次只看应用或只看窗口。");
             if (Flat && !Isle) Toggle(g, "在应用右边列出窗口", c.FlatWins, v => { c.FlatWins = v; c.FlatWidth = 0; Store.Save(); Relayout(); }, c.FlatWins ? null : "关着时，鼠标停在应用图标上就能选它的窗口。");
             if (Listed) { Choice(g, Isle ? "小岛里的窗口" : "窗口", WinNames, WinLook, i => { WinLook = i; tileApp = null; Store.Save(); Relayout(); });
             var how = Note(WinLook == 0 ? "每个软件占一格。窗口多的合成一格，鼠标停上去就换成它的窗口。" : WinLook == 1 ? "上面一排软件图标，鼠标停在哪个上，下面就显示它的窗口。" : "按软件和你建的分组一组一组往下排，可以拖动排序。");

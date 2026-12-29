@@ -93,7 +93,7 @@ namespace EdgeDock
                 else if (ClipData.HasPicture && !Store.C.NoClipPics)
                 {
                     if (!await ClipData.Free(hwnd)) return;
-                    var d = Clipboard.GetDataObject(); var pic = d == null ? null : Picture(d); if (pic == null) return;
+                    var d = Clipboard.GetDataObject(); var pic = d == null ? null : Picture(d); if (pic == null) return; if (!(pic is CachedBitmap)) { pic = new CachedBitmap(pic, BitmapCreateOptions.None, BitmapCacheOption.OnLoad); pic.Freeze(); } // one that still hangs on its decoder belongs to this thread
                     var png = await Task.Run(() => { var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(pic)); using (var m = new MemoryStream()) { enc.Save(m); return m.ToArray(); } });
                     ClipStore.AddPicture(png);
                 }

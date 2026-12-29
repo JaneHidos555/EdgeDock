@@ -29,7 +29,7 @@ namespace EdgeDock
             LostMouseCapture += (s, e) => { if (e.OriginalSource == this) Drop(); };
         }
 
-        double Factor { get { return PanelWindow.ScaleAtScreen(Here.WorkingArea); } }
+        double Factor { get { return PanelWindow.ScaleAtScreen(Here.WorkingArea) * PanelWindow.StripBy; } }
 
         void Drag()
         {

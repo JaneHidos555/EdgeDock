@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Media;
@@ -23,7 +23,7 @@ namespace EdgeDock
     public static class Theme
     {
         public static bool Dark, Glass;
-        public static Brush Panel, Rail, Card, Hover, Active, Text, Sub, Line, Tip, Track, Accent, Stroke, Well, Raised;
+        public static Brush Panel, Rail, Card, Hover, Active, Text, Sub, Line, Tip, Track, Accent, Stroke, Well, Raised, Sheet; // Sheet: the large ground inside the panel
         public static Color Back, Fore, AccentColor;
         public static readonly Brush Green = Solid(Color.FromRgb(0x34, 0xC7, 0x59), 1);
 #if WIN7
@@ -59,6 +59,7 @@ namespace EdgeDock
             }
             return c;
         }
+        static double Light(Color c) { return c.R * 0.3 + c.G * 0.59 + c.B * 0.11; }
         static Color Mix(Color a, Color b, double t) { return Color.FromRgb((byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t)); }
 
         // Looks for the parts Windows would otherwise draw its own way: menus, and the boxes and buttons of dialogs.
@@ -152,6 +153,8 @@ namespace EdgeDock
             // A dark colour of one's own would vanish on a dark panel: lighten it there, the setting itself stays.
             Color accent = AccentColor;
             if (dark) accent = Lift(accent);
+            // On a colour of one's own it has to stand out from that.
+            if (TryColor(k.Back, out own)) for (int n = 0; n < 24 && Math.Abs(Light(accent) - Light(Back)) < 78; n++) accent = Mix(accent, dark ? Colors.White : Colors.Black, 0.08);
             Text = Solid(Fore, 1); Accent = Solid(accent, 1);
             Sub = Solid(Fore, Glass ? dark ? 0.66 : 0.78 : 0.60);
             // White cards with a hairline on a tinted ground: the edge gives the order, not a grey fill.
@@ -172,6 +175,13 @@ namespace EdgeDock
                 Stroke = Solid(Colors.White, dark ? 0.085 : 0.62);
                 Active = dark ? Solid(accent, 0.30) : Solid(Mix(Colors.White, accent, 0.24), 0.88);
                 Hover = Solid(ink, dark ? 0.10 : 0.07);
+            }
+            // With a colour of one's own the panel is one piece of that colour. White laid over it would only make it grey.
+            Sheet = Card;
+            if (TryColor(k.Back, out own))
+            {
+                Sub = Solid(Fore, 0.80); Sheet = Brushes.Transparent; Rail = Brushes.Transparent; Card = Solid(Colors.White, dark ? 0.07 : 0.24); Stroke = Solid(dark ? Colors.White : Mix(Back, Colors.Black, 0.35), dark ? 0.09 : 0.14);
+                if (!dark) { Raised = Solid(Mix(Colors.White, Back, 0.10), 1); Tip = Solid(Mix(Colors.White, Back, 0.07), 1); }
             }
             Styles = null;
             return true;

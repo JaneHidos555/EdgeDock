@@ -12,16 +12,12 @@ namespace EdgeDock
     {
         bool settingsOpen;
         double settingsScroll, navScroll;
-        int settingsPage; const int SitesAt = 9, StashAt = 10, TeamsAt = 11, PluginsAt = 12;
+        int settingsPage; const int SitesAt = 6, StashAt = 7, TeamsAt = 8, PluginsAt = 9;
         const double NavW = 138;
-        // Symbol, name, and the heading that comes before it.
-        static readonly string[][] Pages =
+        static readonly string[][] Pages = // symbol and name
         {
-            new[] { "\uE713", "通用", "基本" }, new[] { "\uE765", "快捷键" }, new[] { "\uEA8F", "消息提醒" },
-            new[] { "\uE740", "位置和大小", "面板" }, new[] { "\uE7C9", "呼出和收起" }, new[] { "\uE8A9", "显示内容" }, new[] { "\uE7C4", "窗口列表" },
-            new[] { "\uE790", "颜色和字体", "外观" }, new[] { "\uE768", "动画" },
-            new[] { "\uE774", "网站和应用", "内容" }, new[] { "\uE896", "暂存" }, new[] { "\uE71D", "应用编组" },
-            new[] { "\uEA86", "插件", "更多" }, new[] { "\uE946", "关于" }
+            new[] { "\uE713", "通用" }, new[] { "\uE790", "外观" }, new[] { "\uE740", "位置和大小" }, new[] { "\uE7C9", "呼出和收起" }, new[] { "\uE8A9", "显示内容" }, new[] { "\uE7C4", "窗口" },
+            new[] { "\uE774", "网站和应用" }, new[] { "\uE896", "暂存" }, new[] { "\uE71D", "应用编组" }, new[] { "\uEA86", "插件" }, new[] { "\uE946", "关于" }
         };
 
         void ToggleSettings() { if (settingsOpen) CloseFlyout(); else { settingsScroll = 0; ShowSettings(); } }
@@ -33,23 +29,21 @@ namespace EdgeDock
             bool opening = !flyShown;
             settingsOpen = true; stashOpen = centerOpen = launchOpen = notesOpen = false; flyItem = null;
             var p = new StackPanel { Margin = new Thickness(14, 0, 14, 16) };
-            var fill = new Action<Panel>[] { GeneralPage, KeysPage, AlertSettings, PlacePage, ComePage, ContentPage, WindowsPage, AppearancePage, MotionPage, SitesPage, StashPage, TeamsPage, PluginsPage, AboutPage };
+            var fill = new Action<Panel>[] { GeneralPage, AppearancePage, PlacePage, ComePage, ContentPage, WindowsPage, SitesPage, StashPage, TeamsPage, PluginsPage, AboutPage };
             fill[settingsPage](p);
 
             var nav = new StackPanel { Margin = new Thickness(8, 0, 8, 10) };
-            var title = Ui.Text("设置", 15, Theme.Text, true); title.Margin = new Thickness(18, 19, 0, 5);
-            string over = null;
+            var title = Ui.Text("设置", 15, Theme.Text, true); title.Margin = new Thickness(18, 19, 0, 12);
             for (int k = 0; k < Pages.Length; k++)
             {
-                int n = k; bool on = k == settingsPage; if (Pages[k].Length > 2) over = Pages[k][2]; if (Lean && Array.IndexOf(LightPages, k) < 0) continue;
-                if (over != null) { var part = Ui.Text(over, 11, Theme.Sub); part.Margin = new Thickness(12, k == 0 ? 4 : 9, 0, 3); nav.Children.Add(part); over = null; }
+                int n = k; bool on = k == settingsPage; if (Lean && Array.IndexOf(LightPages, k) < 0) continue;
                 var line = new DockPanel();
                 line.Children.Add(new Border { Width = 3, Height = 15, CornerRadius = new CornerRadius(1.5), Background = on ? Theme.Accent : Brushes.Transparent, Margin = new Thickness(0, 0, 7, 0) });
                 var i = Ui.Glyph(Pages[k][0], 14, on ? Theme.Accent : Theme.Sub); i.Width = 16; i.Margin = new Thickness(0, 0, 8, 0); line.Children.Add(i);
                 if (k == Pages.Length - 1 && Updater.State == Stage.Ready) { var dot = Dot(true); dot.VerticalAlignment = VerticalAlignment.Center; dot.Margin = new Thickness(0, 1, 8, 0); DockPanel.SetDock(dot, Dock.Right); line.Children.Add(dot); }
                 line.Children.Add(Ui.Text(Pages[k][1], 13, Theme.Text, on));
                 var b = Ui.Hoverable(line, 9, on ? Theme.Active : null);
-                b.Padding = new Thickness(2, 5, 4, 6); b.Margin = new Thickness(0, 0, 0, 1);
+                b.Padding = new Thickness(2, 8, 4, 9); b.Margin = new Thickness(0, 0, 0, 2);
                 Ui.Click(b, () => { if (n != settingsPage) { settingsPage = n; settingsScroll = 0; ShowSettings(); } });
                 nav.Children.Add(b);
             }
@@ -79,19 +73,20 @@ namespace EdgeDock
             Heading(p, "系统");
             var g = Group(p);
             Toggle(g, "开机自动启动", Program.Autostart, v => { Program.ToggleAutostart(); ShowSettings(); });
-            Toggle(g, "隐藏系统任务栏", c.HideTaskbar, v => ToggleTaskbar());
+            Toggle(g, "系统任务栏", !c.HideTaskbar, v => ToggleTaskbar());
 
-            if (Lean) return;
+            if (Lean) { AlertSettings(p); return; }
             Heading(p, "平时怎么用");
             g = Group(p);
             Toggle(g, "固定面板，不自动收起", pinned, v => { pinned = v; ShowSettings(); });
             Toggle(g, "滑出时同时打开暂存", c.OpenStash, v => { c.OpenStash = v; Changed(); });
+            AlertSettings(p);
         }
 
         void KeysPage(Panel p)
         {
             var c = Store.C;
-            Heading(p, "面板");
+            Heading(p, "快捷键");
             var g = Group(p);
             var keys = Pill(KeyName(c.HotMods, c.HotKey) + (c.HotKey != 0 && !HotkeyWorks ? "（被占用）" : ""));
             Ui.Click(keys, () => AskHotkey(0)); Line(g, "呼出快捷键", keys);
@@ -99,13 +94,21 @@ namespace EdgeDock
             Ui.Click(keys, () => AskHotkey(1)); Line(g, "启动台快捷键", keys);
         }
 
+        void LookSettings(Panel p)
+        {
+            Heading(p, "面板的样子"); var g = Group(p);
+            if (Flat) Choice(g, "样子", FlatNames, FlatLook, i => { Store.C.FlatLook = Store.C.SideLook = i; Store.C.FlatWidth = Store.C.FlatHeight = 0; isle = ""; Store.Save(); Relayout(); });
+            else Choice(g, "样子", FlatNames, SideLook, i => { Store.C.SideLook = i; isle = ""; Store.Save(); Relayout(); });
+            var same = Note("放到屏幕哪一边都是这个样子。"); same.Margin = new Thickness(9, 0, 9, 9); g.Children.Add(same);
+            if (Deck) Choice(g, "卡片的分区", new[] { "简洁", "带边框" }, Store.C.Boxes ? 1 : 0, i => { Store.C.Boxes = i == 1; Store.Save(); Relayout(); });
+        }
+
         void PlacePage(Panel p)
         {
             Heading(p, "位置");
             var g = Group(p);
-            Choice(g, "面板放在屏幕", SideNames, Side, i => { Store.C.SideAt = 0.5; SetSide(i); }); var how = Note("也可以直接拖：按住面板的空白处或顶部的时间，拖到想要的位置，松手就贴到最近的边。"); how.Margin = new Thickness(9, 0, 9, 9); g.Children.Add(how); if (Flat) Choice(g, "上下边的样子", FlatNames, FlatLook, i => { Store.C.FlatLook = i; Store.C.FlatWidth = Store.C.FlatHeight = 0; isle = ""; Store.Save(); Relayout(); });
-            else Choice(g, "左右边的样子", FlatNames, SideLook, i => { Store.C.SideLook = i; isle = ""; Store.Save(); Relayout(); });
-            if (Flat) { var why = Note("和系统任务栏在同一边时，建议在「通用」里隐藏系统任务栏。"); why.Margin = new Thickness(9, 0, 9, 9); if (Side == AtBottom && !Store.C.HideTaskbar) g.Children.Add(why); }
+            Choice(g, "面板放在屏幕", SideNames, Side, i => { Store.C.SideAt = 0.5; SetSide(i); }); var how = Note("也可以直接拖：按住面板的空白处或顶部的时间，拖到想要的位置，松手就贴到最近的边。"); how.Margin = new Thickness(9, 0, 9, 9); g.Children.Add(how);
+            if (Flat) { var why = Note("和系统任务栏在同一边时，建议在「通用」里关掉系统任务栏。"); why.Margin = new Thickness(9, 0, 9, 9); if (Side == AtBottom && !Store.C.HideTaskbar) g.Children.Add(why); }
             SizePage(p);
         }
 
@@ -114,10 +117,10 @@ namespace EdgeDock
             var c = Store.C;
             Heading(p, "呼出");
             var g = Group(p);
-            Toggle(g, "鼠标碰到屏幕边缘就滑出", !c.NoEdge, v => { c.NoEdge = !v; Store.Save(); ShowSettings(); }, !c.NoEdge ? null : HotkeyWorks ? "已关掉，只用 " + KeyName(c.HotMods, c.HotKey) + " 呼出。" : "呼出快捷键现在不能用（在「快捷键」里看），所以鼠标仍然可以呼出。");
+            Toggle(g, "鼠标碰到屏幕边缘就滑出", !c.NoEdge, v => { c.NoEdge = !v; Store.Save(); ShowSettings(); }, !c.NoEdge ? null : HotkeyWorks ? "已关掉，只用 " + KeyName(c.HotMods, c.HotKey) + " 呼出。" : "呼出快捷键现在不能用（在下面的「快捷键」里看），所以鼠标仍然可以呼出。");
             if (!KeysOnly) Choice(g, "触发位置", new[] { "架子旁边", "整条边缘" }, c.FullEdge ? 1 : 0, i => { c.FullEdge = i == 1; Changed(); });
             if (!KeysOnly) Choice(g, "唤出速度", new[] { "快", "中", "慢" }, Index(ShowDelays, c.ShowDelay), i => { c.ShowDelay = ShowDelays[i]; Changed(); });
-            if (Slender) { Toggle(g, "鼠标停在小岛图标上就展开", !c.IsleClick, v => { c.IsleClick = !v; Store.Save(); ShowSettings(); }, c.IsleClick ? "现在要点一下才展开。" : null); }
+            Toggle(g, "鼠标停上去就展开", !c.IsleClick, v => { c.IsleClick = !v; Store.Save(); ShowSettings(); }, c.IsleClick ? "现在要点一下才展开。" : "应用和窗口两页、小岛的图标，都不用点。文件架上的文件夹要点一下。");
 
             Heading(p, "收起");
             g = Group(p);
@@ -128,6 +131,7 @@ namespace EdgeDock
                 var ways = new[] { 1, 0, 2, 3 }; Choice(g, "固定小岛后自动收回", new[] { "快", "中", "慢", "关" }, Math.Max(0, Array.IndexOf(ways, c.IsleBack)), i => { c.IsleBack = ways[i]; Changed(); });
                 var how = Note("鼠标移开后，展开的内容自己收回，小岛还留在屏幕上。"); how.Margin = new Thickness(9, 0, 9, 9); g.Children.Add(how);
             }
+            KeysPage(p); MotionPage(p);
         }
 
         void MotionPage(Panel p)
@@ -152,7 +156,8 @@ namespace EdgeDock
             Block(g, "控制中心", "center");
             Block(g, "系统托盘图标", "tray");
             Block(g, "CPU 和内存小组件", "perf");
-            Block(g, "返回桌面按钮", "desk");
+            Block(g, "显示系统任务栏按钮", "taskbar"); Block(g, "返回桌面按钮", "desk");
+            Block(g, "回收站", BinPart);
             Block(g, "工作区", "spaces");
             NoteSettings(g);
             if (!Slender) Toggle(g, "文件架图标显示名字", Labelled, v => { Label(v); Changed(); RebuildRail(); });
@@ -264,12 +269,16 @@ namespace EdgeDock
         static DockPanel Toggle(Panel g, string label, bool on, Action<bool> set, string note = null)
         {
             // Off is an outline, on is filled: told apart by more than the colour.
-            double k = on ? 14 : 12;
-            var knob = new Border { Width = k, Height = k, CornerRadius = new CornerRadius(k / 2), Background = on ? Brushes.White : Theme.Sub, HorizontalAlignment = on ? HorizontalAlignment.Right : HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(3, 0, 2, 0) };
-            var sw = new Border { Width = 40, Height = 20, CornerRadius = new CornerRadius(10), Background = on ? Theme.Accent : Theme.Well, BorderBrush = on ? Theme.Accent : Theme.Track, BorderThickness = new Thickness(1), Child = knob };
+            var sw = Knob(on);
             var d = Line(g, label, sw, note);
             d.Background = Brushes.Transparent; // the whole line is clickable
             Ui.Click(d, () => set(!on)); return d;
+        }
+        static Border Knob(bool on)
+        {
+            double k = on ? 14 : 12;
+            var knob = new Border { Width = k, Height = k, CornerRadius = new CornerRadius(k / 2), Background = on ? Brushes.White : Theme.Sub, HorizontalAlignment = on ? HorizontalAlignment.Right : HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(3, 0, 2, 0) };
+            return new Border { Width = 40, Height = 20, CornerRadius = new CornerRadius(10), Background = on ? Theme.Accent : Theme.Well, BorderBrush = on ? Theme.Accent : Theme.Track, BorderThickness = new Thickness(1), Child = knob };
         }
 
         void Part(Panel g, string label, string part)

@@ -17,13 +17,24 @@ namespace EdgeDock
     {
         class Target { public Row Row; public Border View; public string Folder; }
 
-        DispatcherTimer springTimer; string springKey; Action springOpen;
+        DispatcherTimer springTimer; string springKey; Action springOpen; DateTime springSince, springLeft = DateTime.MaxValue;
         Border targetView; Brush targetWas;
 
         void Spring(string key, Action open)
         {
-            if (key == springKey) return;
-            springKey = key; springOpen = open;
+            var now = DateTime.UtcNow;
+            // The icons may be drawn anew underneath, which looks like leaving: only who stays away for a moment has left.
+            if (key == null) { if (springKey != null && springLeft == DateTime.MaxValue) springLeft = now; if (springTimer != null) springTimer.Stop(); return; }
+            bool back = springLeft != DateTime.MaxValue, gone = back && (now - springLeft).TotalMilliseconds > 300; springLeft = DateTime.MaxValue;
+            // Whoever drags over it asks again and again: the time is also looked at here, since a timer has to wait while there is much to draw.
+            if (key == springKey && !gone)
+            {
+                if (springOpen == null) return; springOpen = open;
+                if ((now - springSince).TotalMilliseconds >= 600) { springTimer.Stop(); springOpen = null; Dispatcher.BeginInvoke(open, DispatcherPriority.Send); }
+                else if (back) springTimer.Start();
+                return;
+            }
+            springKey = key; springOpen = open; springSince = now;
             if (springTimer == null)
             {
                 springTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(650) };

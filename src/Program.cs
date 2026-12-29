@@ -9,7 +9,7 @@ using WF = System.Windows.Forms;
 // The program is called Portside. The assembly inside keeps the first name, EdgeDock: versions before 2.4 check it when they update (see NewName).
 [assembly: AssemblyTitle("Portside")]
 [assembly: AssemblyProduct("Portside")]
-[assembly: AssemblyVersion("2.9.6.0")]
+[assembly: AssemblyVersion("2.11.1.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")] // turns on scaling per screen
 
 namespace EdgeDock
@@ -78,8 +78,10 @@ namespace EdgeDock
                 Text = "Portside：鼠标碰屏幕左边缘唤出", ContextMenuStrip = menu, Visible = true
             };
             tray.MouseClick += (s, e) => { if (e.Button == WF.MouseButtons.Left) panel.Summon(); };
-            app.Exit += (s, e) => { tray.Dispose(); Taskbar.Restore(); Saver.Restore(); };
+            app.Exit += (s, e) => { Plugins.End(); tray.Dispose(); Taskbar.Restore(); Saver.Restore(); };
             SystemEvents.PowerModeChanged += (s, e) => { if (e.Mode == PowerModes.StatusChange && WF.SystemInformation.PowerStatus.PowerLineStatus == WF.PowerLineStatus.Online) app.Dispatcher.BeginInvoke(new Action(Saver.Restore)); };
+            SystemEvents.PowerModeChanged += (s, e) => { if (e.Mode == PowerModes.Resume) app.Dispatcher.BeginInvoke(new Action(panel.Woken)); };
+            SystemEvents.SessionSwitch += (s, e) => { if (e.Reason == SessionSwitchReason.SessionUnlock) app.Dispatcher.BeginInvoke(new Action(panel.Woken)); };
             if (Store.C.HideTaskbar) Taskbar.Apply();
             Shrink.Start();
             if (!Store.C.Hidden.Contains("tray")) Tray.Set(true);

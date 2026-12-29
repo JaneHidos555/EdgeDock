@@ -36,7 +36,7 @@ namespace EdgeDock
             if (center) d.Children.Add(more);
             d.Children.Add(clockTime); d.Children.Add(two);
             var all = new StackPanel(); if (Board) more.Visibility = Visibility.Collapsed;
-            if (Slender) { more.Visibility = two.Visibility = Visibility.Collapsed; clockTime.FontSize *= Pole ? 0.57 : 0.66; } all.Children.Add(d); if (!Slender) BuildZones(all); else zoneLines.Clear();
+            if (Slender) { more.Visibility = two.Visibility = Visibility.Collapsed; clockTime.FontSize *= Pole ? 0.57 : 0.66; } all.Children.Add(d); if (!Slender) BuildZones(all); else zoneLines.Clear(); plugClock = new UniformGrid { Columns = 1, Margin = new Thickness(1, 3, 0, 1), Visibility = Visibility.Collapsed }; all.Children.Add(plugClock);
             var b = center ? Ui.Hoverable(all, 12) : new Border { Child = all, Background = Brushes.Transparent };
             clockBox = b; b.Padding = new Thickness(6, 0, 8, 3); b.Margin = new Thickness(0, 0, 0, 8); if (Board) b.Padding = new Thickness(9, 4, 4, 7); else if (Pole) b.Padding = new Thickness(5, 5, 5, 6); else if (Isle) b.Padding = new Thickness(9, 6, 9, 8);
             if (center) { Ui.Tip(b, "打开控制中心", PlacementMode.Right); Ui.Click(b, ToggleCenter); }
@@ -62,6 +62,7 @@ namespace EdgeDock
             string w = (p.BatteryChargeStatus & System.Windows.Forms.BatteryChargeStatus.NoSystemBattery) != 0 ? "" : " · " + Math.Round(p.BatteryLifePercent * 100) + "%";
             w = "周" + "日一二三四五六"[(int)n.DayOfWeek] + w;
             if (clockPower.Text != w) clockPower.Text = w;
+            foreach (var a in plugTicks.ToList()) a();
             if (centerOpen && centerPage != "") { if ((n - sysRead).TotalSeconds > (centerPage == "sound" ? 0.8 : 2.5)) ReadPage(); }
             else if (centerOpen && (n - sysRead).TotalSeconds > 2) ReadSystem();
         }

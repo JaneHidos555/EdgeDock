@@ -17,22 +17,22 @@ namespace EdgeDock
 {
     // A plugin is a folder with a plugin.json and a script or program that prints rows as JSON. It is somebody else's program: it runs
     // only after the user has said yes to exactly these files, and any change to them asks again.
-    public class Plugin
+    public partial class Plugin
     {
-        public string Id, Name, Author, Version, About, Run, Glyph, Icon, Dir, Sum, Fault; public int Every = 60;
-        public List<Row> Rows = new List<Row>(); public DateTime Next; public bool Busy; public string Last;
+        public string Id, Name, Author, Version, About, Run, Glyph, Icon, Dir, Sum, Fault, Tone, Place; public int Every = 60;
+        public List<Row> Rows = new List<Row>(); public DateTime Next; public bool Busy, Again; public List<string[]> Wait = new List<string[]>(); public string Last; public List<Want> Wants = new List<Want>();
         public string Sec { get { return "plugin:" + Id; } }
         public bool On { get { string s; return Fault == null && Store.C.Plugins.TryGetValue(Id, out s) && s == Sum; } }
         public bool Changed { get { string s; return Store.C.Plugins.TryGetValue(Id, out s) && s != Sum; } }
     }
-    public class Offered { public string Id, Name, Author, Version, About, File, Sha; }
+    public class Offered { public string Id, Name, Author, Version, About, File, Sha, Glyph, Tone; public System.Windows.Media.ImageSource Face; public bool Inside; } // Inside: comes with Portside, nothing to load
 
-    public static class Plugins
+    public static partial class Plugins
     {
         public class Plain : Exception { public Plain(string s) : base(s) { } }
         public static List<Plugin> All = new List<Plugin>(); public static int Stamp; public static event Action Fresh;
         public static string Home { get { return Path.Combine(Store.Dir, "plugins"); } }
-        static string Own(string id) { return Path.Combine(Store.Dir, "plugin-data", id); }
+        internal static string Own(string id) { return Path.Combine(Store.Dir, "plugin-data", id); }
 #if TESTFEED
         static string Shelf(string repo) { return "http://127.0.0.1:8377/plugins/"; }
 #else
@@ -41,8 +41,8 @@ namespace EdgeDock
         public const string Guide = Updater.Home + "/blob/main/plugins/README.md";
         const int Largest = 20000000, MostText = 400000, MostRows = 100, Patience = 15000;
 
-        static object Parse(string s) { return new JavaScriptSerializer { MaxJsonLength = Largest, RecursionLimit = 20 }.DeserializeObject(s); }
-        static string Str(IDictionary<string, object> d, string k, int most = 200)
+        internal static object Parse(string s) { return new JavaScriptSerializer { MaxJsonLength = Largest, RecursionLimit = 20 }.DeserializeObject(s); }
+        internal static string Str(IDictionary<string, object> d, string k, int most = 200)
         {
             object v; if (!d.TryGetValue(k, out v) || v == null || v is IDictionary || v is Array) return null;
             string s = Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture).Trim(); return s.Length == 0 ? null : s.Length > most ? s.Substring(0, most) : s;
@@ -70,10 +70,11 @@ namespace EdgeDock
                 var d = Parse(File.ReadAllText(file, Encoding.UTF8)) as IDictionary<string, object>; if (d == null) throw new Plain("plugin.json 的格式不对");
                 string id = Str(d, "id"); if (id == null || !Regex.IsMatch(id, "^[a-z0-9][a-z0-9_-]{1,40}$")) throw new Plain("id 只能用小写字母、数字、- 和 _，2 到 41 个字");
                 p.Id = id; p.Name = Str(d, "name", 30) ?? p.Id; p.Author = Str(d, "author", 40); p.Version = Str(d, "version", 20); p.About = Str(d, "description"); p.Run = Str(d, "run");
-                if (Inside(dir, p.Run) == null) throw new Plain("找不到 run 写的文件");
+                string needs = Str(d, "needs"); if (needs != null && PanelWindow.Later(needs, typeof(Plugin).Assembly.GetName().Version.ToString(3))) throw new Plain("需要 Portside " + needs + " 或更新的版本");
+                if (Inside(dir, p.Run) == null) throw new Plain("找不到 run 写的文件"); object stay; p.Stay = d.TryGetValue("stay", out stay) && stay is bool && (bool)stay;
                 int n; if (int.TryParse(Str(d, "refresh"), out n)) p.Every = Math.Max(5, Math.Min(86400, n));
                 p.Glyph = Sign(Str(d, "glyph")) ?? "\uEA86"; p.Icon = Inside(dir, Str(d, "icon"));
-                p.Sum = Sum(dir);
+                p.Tone = Str(d, "color", 9); p.Place = Str(d, "place"); p.Wants = Want.Read(d); p.Sum = Sum(dir);
             }
             catch (Plain e) { p.Fault = e.Message; }
             catch (Exception e) { Util.Log(e); p.Fault = "plugin.json 读不了，看看是不是少了逗号或引号"; }
@@ -105,36 +106,45 @@ namespace EdgeDock
             }
             All = now; Tell();
         }
-        static void Tell() { Stamp++; if (Fresh != null) Fresh(); }
+        // Something was chosen for it: ask it anew, also when it is just running with the old values.
+        public static void Renew(Plugin p)
+        {
+            Store.Save(); if (!p.Stay) { p.Next = DateTime.MinValue; p.Again = p.Busy; }
+            else if (p.Live != null) try { p.Live.Say("{\"type\":\"settings\",\"settings\":" + p.Chosen() + "}", "settings"); } catch (Plain) { }
+            Tell(); Tick();
+        }
+        static void Tell() { Stamp++; Keep(); if (Fresh != null) Fresh(); }
 
         public static void Switch(Plugin p, bool on)
         {
-            if (on) { Store.C.Plugins[p.Id] = p.Sum; p.Next = DateTime.MinValue; p.Last = null; } else { Store.C.Plugins.Remove(p.Id); p.Rows = new List<Row>(); }
+            if (on) { Store.C.Plugins[p.Id] = p.Sum; p.Next = DateTime.MinValue; p.Last = null; p.Fails = 0; } else { Store.C.Plugins.Remove(p.Id); p.Rows = new List<Row>(); }
             Store.Save(); Tell(); Tick();
         }
 
         // The parts of the list that come from plugins.
         public static IEnumerable<Section> Sections()
         {
-            foreach (var p in All) if (p.On && p.Rows.Count > 0) yield return new Section { Title = p.Name, Kind = p.Sec, Icon = p.Icon, Glyph = p.Icon == null ? p.Glyph : null, Rows = p.Rows };
+            foreach (var p in All) if (p.On && p.Rows.Count > 0 && PanelWindow.PlaceNow(p) == "list") yield return new Section { Title = p.Name, Kind = p.Sec, Icon = p.Icon, Glyph = p.Icon == null ? p.Glyph : null, Rows = p.Most > 0 && p.Rows.Count > p.Most ? p.Rows.Take(p.Most).ToList() : p.Rows };
         }
 
         // Called every second while the panel is shown; nothing runs while it is hidden.
-        public static void Tick() { foreach (var p in All.ToList()) if (p.On && !p.Busy && DateTime.UtcNow >= p.Next) Ask(p, null); }
+        public static void Tick() { foreach (var p in All.ToList()) if (p.On && !p.Stay && !p.Busy && DateTime.UtcNow >= p.Next) Ask(p, null); }
 
-        static async void Ask(Plugin p, string[] args)
+        static async void Ask(Plugin p, string[] args, bool dial = false)
         {
-            if (p.Busy) return;
+            if (p.Stay) { if (p.Live != null && args != null) p.Live.Say(new JavaScriptSerializer().Serialize(new Dictionary<string, object> { { "type", "run" }, { "args", args } })); return; }
+            if (p.Busy) { if (args != null) { p.Wait.RemoveAll(w => !dial || w.Length == 2 && w[0] == args[0]); p.Wait.Add(args); } return; } // a click while it is just being refreshed counts as well
             p.Busy = true; string text = null, fault = null;
             try { text = await Task.Run(() => Work(p, args)); }
             catch (Plain e) { fault = e.Message; }
             catch (Exception e) { Util.Log(e); fault = "没能运行：" + e.Message; }
-            p.Busy = false; p.Next = DateTime.UtcNow.AddSeconds(p.Every); if (!p.On || fault == null && text == p.Last) return;
+            p.Busy = false; if (!p.On) p.Wait.Clear(); if (p.Wait.Count > 0) { var wait = p.Wait[0]; p.Wait.RemoveAt(0); Ask(p, wait); return; }
+            p.Next = p.Again ? DateTime.MinValue : DateTime.UtcNow.AddSeconds(p.Pace); p.Again = false; if (!p.On || fault == null && text == p.Last) return;
             p.Last = text; List<Row> rows = null;
-            if (fault == null) try { rows = Read(p, text); } catch (Exception) { fault = "输出的不是正确的 JSON"; }
-            p.Rows = rows ?? new List<Row> { new Row { Title = fault, Glyph = "\uE7BA", Stay = true, Open = () => { p.Next = DateTime.MinValue; Tick(); }, Key = p.Sec + ":!", Home = p.Sec } };
-            Tell();
+            if (fault == null) try { rows = Read(p, text); } catch (Plain e) { fault = e.Message; } catch (Exception) { fault = "输出的不是正确的 JSON"; }
+            Take(p, rows ?? new List<Row> { Fault(p, fault) });
         }
+        static Row Fault(Plugin p, string say) { return new Row { Title = say, Glyph = "\uE7BA", Stay = true, Open = () => { if (p.Stay) Again(p); else { p.Next = DateTime.MinValue; Tick(); } }, Key = p.Sec + ":!", Home = p.Sec }; }
 
         static List<Row> Read(Plugin p, string text)
         {
@@ -148,15 +158,31 @@ namespace EdgeDock
                 var row = new Row { Title = title.Replace('\n', ' ').Replace('\r', ' '), Time = Str(r, "sub", 40), Icon = Inside(p.Dir, Str(r, "icon")), Glyph = Sign(Str(r, "glyph")) ?? p.Glyph, Key = key, Home = p.Sec, Stay = true };
                 string open = Str(r, "open", 2000), copy = Str(r, "copy", 100000); object run; r.TryGetValue("run", out run);
                 var args = run is string ? new[] { (string)run } : run is IEnumerable ? ((IEnumerable)run).Cast<object>().Select(Convert.ToString).ToArray() : null;
+                object v; double n; row.Button = r.TryGetValue("button", out v) && v is bool && (bool)v; row.Warn = r.TryGetValue("warn", out v) && v is bool && (bool)v; row.Short = Str(r, "short", 8);
+                if (double.TryParse(Str(r, "percent"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out n)) row.Part = Math.Max(0, Math.Min(1, n / 100));
+                row.Until = When(Str(r, "until")); row.From = When(Str(r, "from")); row.Acts = args != null && Sign(Str(r, "glyph")) != null;
                 if (args != null) row.Open = () => Ask(p, args);
                 else if (copy != null) row.Open = () => Copy(row, copy);
                 else if (open != null) { row.Stay = false; row.Open = () => Util.Start(open); }
-                else row.Open = () => { };
-                res.Add(row); if (res.Count == MostRows) break;
+                else { row.Idle = true; row.Open = () => { }; }
+                Dial(p, row, r); res.Add(row); if (res.Count == MostRows) break;
             }
             return res;
         }
 
+        // The icon of a plugin that is not installed yet comes along in the list.
+        static System.Windows.Media.ImageSource Picture(string s)
+        {
+            if (s == null) return null;
+            try { var b = new System.Windows.Media.Imaging.BitmapImage(); b.BeginInit(); b.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad; b.DecodePixelWidth = 128; b.StreamSource = new MemoryStream(Convert.FromBase64String(s)); b.EndInit(); b.Freeze(); return b; }
+            catch (Exception) { return null; }
+        }
+        // Seconds since 1970.
+        static DateTime? When(string s)
+        {
+            double n; if (!double.TryParse(s ?? "", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out n) || n < 0 || n > 1e11) return null;
+            return new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(n);
+        }
         public static IntPtr Owner; // the window that copies
         static async void Copy(Row r, string text)
         {
@@ -185,26 +211,30 @@ namespace EdgeDock
             return b.Append('\'').ToString();
         }
 
-        static string Work(Plugin p, string[] args)
+        static Process Run(Plugin p, string[] args, bool stay)
         {
             if (Sum(p.Dir) != p.Sum) throw new Plain("插件的文件变了，请到设置里重新打开它");
-            args = args ?? new string[0]; string file = Inside(p.Dir, p.Run), all = string.Join(" ", args.Select(Quote)), need = null; if (file == null) throw new Plain("找不到 " + p.Run);
-            var i = new ProcessStartInfo { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardInput = true, StandardOutputEncoding = Encoding.UTF8, WorkingDirectory = p.Dir };
+            string file = Inside(p.Dir, p.Run), all = string.Join(" ", args.Select(Quote)), need = null; if (file == null) throw new Plain("找不到 " + p.Run);
+            var i = new ProcessStartInfo { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardInput = true, RedirectStandardError = stay, StandardOutputEncoding = Encoding.UTF8, WorkingDirectory = p.Dir };
             switch (Path.GetExtension(file).ToLowerInvariant())
             {
                 case ".ps1":
                     need = "PowerShell"; i.FileName = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
                     string line = "$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=New-Object Text.UTF8Encoding $false; & " + Single(file) + " " + string.Join(" ", args.Select(Single));
-                    i.Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(line)); break;
+                    i.Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass " + (stay ? "-InputFormat None -OutputFormat Text " : "") + "-EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(line)); break;
                 case ".py": need = "Python"; i.FileName = "python.exe"; i.Arguments = Quote(file) + " " + all; break;
                 case ".js": need = "Node.js"; i.FileName = "node.exe"; i.Arguments = Quote(file) + " " + all; break;
                 case ".exe": i.FileName = file; i.Arguments = all; break;
                 default: throw new Plain("run 只支持 ps1、py、js 和 exe");
             }
             string own = Own(p.Id); Directory.CreateDirectory(own);
-            i.EnvironmentVariables["PORTSIDE_DATA"] = own; i.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8"; i.EnvironmentVariables["PYTHONDONTWRITEBYTECODE"] = "1";
-            Process q; try { q = Process.Start(i); } catch (System.ComponentModel.Win32Exception) { throw new Plain(need == null ? "这个程序打不开" : "电脑上没有装 " + need); }
-            using (q)
+            i.EnvironmentVariables["PORTSIDE_DATA"] = own; i.EnvironmentVariables["PORTSIDE_SETTINGS"] = p.Chosen(); i.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8"; i.EnvironmentVariables["PYTHONDONTWRITEBYTECODE"] = "1";
+            if (stay) i.EnvironmentVariables["PYTHONUNBUFFERED"] = "1";
+            try { return Process.Start(i); } catch (System.ComponentModel.Win32Exception) { throw new Plain(need == null ? "这个程序打不开" : "电脑上没有装 " + need); }
+        }
+        static string Work(Plugin p, string[] args)
+        {
+            using (var q = Run(p, args ?? new string[0], false))
             {
                 q.StandardInput.Close(); bool much = false;
                 var read = Task.Run(() =>
@@ -249,7 +279,7 @@ namespace EdgeDock
                 var files = Directory.GetFiles(dir, "*", SearchOption.AllDirectories); if (files.Sum(f => new FileInfo(f).Length) > 3L * Largest) throw new Plain("文件太大了");
                 Directory.CreateDirectory(next);
                 foreach (string f in files) { string t = next + f.Substring(dir.Length); Directory.CreateDirectory(Path.GetDirectoryName(t)); File.Copy(f, t); }
-                bool had = Directory.Exists(to); if (had) Directory.Move(to, old);
+                bool had = Directory.Exists(to); Halt(p.Id); if (had) for (int k = 0; ; k++) try { Directory.Move(to, old); break; } catch (IOException) { if (k == 12) throw; System.Threading.Thread.Sleep(200); } // it may be running just now, that takes a moment
                 try { Directory.Move(next, to); } catch (Exception) { if (had) Directory.Move(old, to); throw; }
                 Scan(); return All.First(x => x.Id == p.Id);
             }
@@ -257,16 +287,41 @@ namespace EdgeDock
             {
                 if ((e is PathTooLongException || e is DirectoryNotFoundException) && Home.Length > 150) { Util.Log(e); throw new Plain("Portside 所在的文件夹太深了，换到浅一点的位置再装"); } throw;
             }
-            finally { foreach (string x in new[] { temp, work }) try { if (Directory.Exists(x)) Directory.Delete(x, true); } catch (Exception e) { Util.Log(e); } }
+            finally { foreach (string x in new[] { temp, work }) try { if (Directory.Exists(x)) Directory.Delete(x, true); } catch (Exception e) { Util.Log(e); } Keep(); }
         }
 
         public static List<Offered> Offers()
         {
+            var res = Listed(Encoding.UTF8.GetString(Updater.Project(r => Shelf(r) + "index.json", 2000000)));
+            // What comes with Portside is taken from here, unless there is something newer.
+            foreach (var x in Built()) { int i = res.FindIndex(y => y.Id == x.Id); if (i < 0) res.Add(x); else if (!PanelWindow.Later(res[i].Version, x.Version)) res[i] = x; }
+            return res;
+        }
+        static byte[] Part(string name) { using (var s = typeof(Plugins).Assembly.GetManifestResourceStream(name)) { if (s == null) return null; var b = new byte[s.Length]; int n = 0, k; while (n < b.Length && (k = s.Read(b, n, b.Length - n)) > 0) n += k; return b; } }
+        public static List<Offered> Built()
+        {
+            var b = Part("plugins.json"); if (b == null) return new List<Offered>(); var all = Listed(Encoding.UTF8.GetString(b)); foreach (var x in all) x.Inside = true; return all;
+        }
+        // The files of our own plugins as they were given out. Only these are replaced by themselves: nobody has changed anything in them.
+        static readonly string[] Given = {
+            "04d52373c12bcaa3c44a8afcea52c09f5afcfdeebe56e7f580a6f29deee00756", "4d0ef828ae618f9b674b82439788105338695b6ad4f43571e0c87633f5051f88", "9042313021e786666532e8b60fbf2c56b44a3d77b1b689e9e510dfc1a6228694",
+            "c4ff8c5c3fd0fefe26b8c345a3a471b31d527b68f9181a0e4f29c4c9cdedec6f", "f09bd4da7ac66668ea5bc23fcfc0cef0bc8673c6c3494a30c0418e84c73a4363", "7c559297a8f7484f951e0599b7bc66c568be89cb9eeb4654a7b191f35700a2f8" };
+        public static void Freshen()
+        {
+            foreach (var x in Built())
+            {
+                var p = All.FirstOrDefault(y => y.Id == x.Id && y.Fault == null); if (p == null || !Given.Contains(p.Sum) || !PanelWindow.Later(x.Version, p.Version)) continue;
+                bool on = p.On; string f = null; try { f = Fetch(x); var q = Install(f, x.Id); if (on) Switch(q, true); } catch (Exception e) { Util.Log(e); } finally { if (f != null) try { File.Delete(f); } catch (IOException) { } }
+            }
+        }
+
+        static List<Offered> Listed(string json)
+        {
             var res = new List<Offered>();
-            foreach (object x in (IEnumerable)Parse(Encoding.UTF8.GetString(Updater.Project(r => Shelf(r) + "index.json", 2000000)).TrimStart('\uFEFF')))
+            foreach (object x in (IEnumerable)Parse(json.TrimStart('\uFEFF')))
             {
                 var d = x as IDictionary<string, object>; if (d == null) continue;
-                var o = new Offered { Id = Str(d, "id"), Name = Str(d, "name", 30), Author = Str(d, "author", 40), Version = Str(d, "version", 20), About = Str(d, "description"), File = Str(d, "file"), Sha = Str(d, "sha256") };
+                var o = new Offered { Id = Str(d, "id"), Name = Str(d, "name", 30), Author = Str(d, "author", 40), Version = Str(d, "version", 20), About = Str(d, "description"), File = Str(d, "file"), Sha = Str(d, "sha256"), Glyph = Sign(Str(d, "glyph")), Tone = Str(d, "color", 9), Face = Picture(Str(d, "picture", 90000)) };
 #if WIN7
                 if (Str(d, "win7") == "False") continue;
 #endif
@@ -277,7 +332,7 @@ namespace EdgeDock
 
         public static string Fetch(Offered o)
         {
-            byte[] b = Updater.Project(r => Shelf(r) + o.File, Largest);
+            byte[] b = o.Inside ? Part(o.File) : Updater.Project(r => Shelf(r) + o.File, Largest);
             using (var h = SHA256.Create()) if (!string.Equals(Hex(h.ComputeHash(b)), o.Sha, StringComparison.OrdinalIgnoreCase)) throw new Plain("下载的文件和列表里登记的不一样，没有安装。");
             string f = Path.Combine(Path.GetTempPath(), "portside-" + Guid.NewGuid().ToString("N") + ".zip"); File.WriteAllBytes(f, b); return f;
         }
@@ -292,61 +347,13 @@ namespace EdgeDock
 
         void StartPlugins()
         {
-            try { Plugins.Scan(); } catch (Exception e) { Util.Log(e); }
-            Plugins.Fresh += () => { if (IsLoaded) Apply(snap); };
+            try { Plugins.Scan(); Plugins.Freshen(); } catch (Exception e) { Util.Log(e); }
+            Plugins.Fresh += () => { if (IsLoaded) Apply(snap); }; Plugins.Stirred += Stirred;
         }
 
         bool AllowPlugin(Plugin p)
         {
-            bool yes = false; Held(() => yes = Ui.Sure("打开「" + p.Name + "」？", (p.Author == null ? "" : "作者：" + p.Author + "\n") + Stranger, "打开")); return yes;
-        }
-
-        FrameworkElement PluginFace(string icon, string glyph)
-        {
-            FrameworkElement f; if (icon != null) { var i = Ui.Img(24); Icons.Shell(i, icon); f = i; } else f = Ui.Glyph(glyph, 17, Theme.Accent);
-            f.HorizontalAlignment = HorizontalAlignment.Center; f.VerticalAlignment = VerticalAlignment.Center;
-            return new Border { Width = 36, Height = 36, CornerRadius = new CornerRadius(10), Background = Theme.Well, Child = f, Margin = new Thickness(0, 0, 11, 0), VerticalAlignment = VerticalAlignment.Center };
-        }
-        static string By(string author, string version, string about)
-        {
-            string s = string.Join(" · ", new[] { author, version }.Where(x => x != null)); return about == null ? s : s.Length == 0 ? about : s + "\n" + about;
-        }
-
-        void PluginsPage(Panel p)
-        {
-            Heading(p, "已安装"); var g = Group(p);
-            foreach (var x in Plugins.All)
-            {
-                var it = x; string note = it.Fault != null ? "用不了：" + it.Fault : (it.Changed ? "文件有变化，要重新打开才会运行。\n" : "") + By(it.Author, it.Version, it.About);
-                DockPanel d = it.Fault != null ? Line(g, it.Name, null, note) : Toggle(g, it.Name, it.On, v => { if (v && !AllowPlugin(it)) return; Plugins.Switch(it, v); ShowSettings(); }, note);
-                var bin = Ui.Button("\uE74D", "删除插件", () => Held(() =>
-                {
-                    if (!Ui.Sure("删除「" + it.Name + "」？", "插件的文件会放进回收站，它自己存的数据会留着。", "删除")) return;
-                    if (it.Fault == null) Plugins.Switch(it, false); Recycle(it.Dir); Plugins.Scan(); ShowSettings();
-                }), 28, 12);
-                bin.Margin = new Thickness(0, 0, 6, 0); DockPanel.SetDock(bin, Dock.Right); d.Children.Insert(it.Fault != null ? 0 : 1, bin);
-                d.Children.Insert(d.Children.Count - 1, PluginFace(it.Icon, it.Glyph ?? "\uE7BA"));
-            }
-            if (Plugins.All.Count == 0) { var none = Note("还没有插件。可以从下面的社区安装，也可以装别人发给你的压缩包。"); none.Margin = new Thickness(9, 9, 9, 10); g.Children.Add(none); }
-            Link(g, "\uE8B7", "从压缩包安装…", () => Held(() =>
-            {
-                var d = new Microsoft.Win32.OpenFileDialog { Title = "选择插件压缩包", Filter = "插件压缩包|*.zip" }; if (d.ShowDialog(this) == true) TakePlugin(() => d.FileName, null);
-            }));
-            Link(g, "\uE838", "打开插件文件夹", () => { Directory.CreateDirectory(Plugins.Home); Util.Start(Plugins.Home); });
-
-            Heading(p, "插件社区"); g = Group(p);
-            if (offers == null && !offering && offerNote == null) SeekPlugins();
-            if (offers != null) foreach (var x in offers)
-            {
-                var o = x; var have = Plugins.All.FirstOrDefault(q => q.Id == o.Id && q.Fault == null);
-                FrameworkElement act = have != null && have.Version == o.Version ? (FrameworkElement)Ui.Text("已安装", 12, Theme.Sub) : Act(have == null ? "安装" : "更新", () => TakePlugin(() => Plugins.Fetch(o), o.Id));
-                Line(g, o.Name, act, By(o.Author, o.Version, o.About));
-            }
-            string say = offering ? "正在读取…" : offerNote ?? (offers != null && offers.Count == 0 ? "社区里还没有插件。" : null);
-            if (say != null) { var t = Note(say); t.Margin = new Thickness(9, 9, 9, 10); g.Children.Add(t); }
-            Link(g, "\uE72C", "重新读取", () => { Plugins.Scan(); SeekPlugins(); ShowSettings(); });
-            Link(g, "\uE943", "自己做一个插件", () => Util.Start(Plugins.Guide));
-            var warn = Note(Stranger); warn.Margin = new Thickness(6, 10, 6, 0); p.Children.Add(warn);
+            bool yes = false; Held(() => yes = Ui.Sure("打开「" + p.Name + "」？", (p.Author == null ? "" : "作者：" + p.Author + "\n") + Stranger + (p.Stay ? "\n\n它会一直在后台运行，退出 Portside 时一起关掉。" : ""), "打开")); return yes;
         }
 
         static string NetFault(Exception e)
@@ -358,13 +365,13 @@ namespace EdgeDock
         async void SeekPlugins()
         {
             if (offering) return;
-            offering = true; offerNote = null; List<Offered> got = null;
+            offering = true; offerNote = null; List<Offered> got = null; if (offers == null) offers = Plugins.Built(); // these are there at once
             try { got = await Task.Run(() => Plugins.Offers()); } catch (Exception e) { if (!(e is WebException)) Util.Log(e); offerNote = NetFault(e); }
             offering = false; if (got != null) offers = got; if (settingsOpen && settingsPage == PluginsAt) ShowSettings();
         }
 
         // Fetches if need be, installs, and asks whether to switch it on.
-        async void TakePlugin(Func<string> from, string id)
+        async void TakePlugin(Func<string> from, string id, bool ours = false)
         {
             string file = null; Plugin p = null; string fault = null;
             try { file = await Task.Run(from); p = Plugins.Install(file, id); }
@@ -373,7 +380,7 @@ namespace EdgeDock
             catch (Exception e) { Util.Log(e); fault = "没能安装：" + e.Message; }
             if (id != null && file != null) try { File.Delete(file); } catch (IOException) { }
             if (fault != null) { Held(() => Ui.Say(fault)); return; }
-            if (AllowPlugin(p)) Plugins.Switch(p, true);
+            if (ours || AllowPlugin(p)) Plugins.Switch(p, true); if (p.Wants.Count > 0) plugOpen = p.Id;
             if (settingsOpen) ShowSettings();
         }
     }

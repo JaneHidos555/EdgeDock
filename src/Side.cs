@@ -31,14 +31,26 @@ namespace EdgeDock
         // How far below the middle the panel stands. A share of the room there is, so it always fits.
         double Lower { get { return Flat || area.Height == 0 ? 0 : NoteLower((At - 0.5) * Math.Max(0, area.Height / K - 2 * Gap - (Pole ? barLong : PanelHeight(area)))); } }
         double PageLower { get { double r = area.Height == 0 ? 0 : Math.Max(0, area.Height / K - 2 * Gap - PanelHeight(area)) / 2; return Pole ? Math.Max(-r, Math.Min(r, Lower)) : Lower; } } // a page is taller than the island
+        // The upright island: its upper end stays where it is and only the lower one moves, so that nothing on it jumps from page to page.
+        double PoleTop(double high)
+        {
+            double A = Here0.Height / K, bar = (A - barLong) / 2 + Lower; return Math.Round(Math.Max(Gap, Math.Min(bar, A - Gap - high)) * K) / K;
+        }
+        void SettlePole()
+        {
+            double top = PoleTop(panel.Height), A = Here0.Height / K; Func<double, Thickness> from = more => OnRight ? new Thickness(0, top - more, Gap - more, 0) : new Thickness(Gap - more, top - more, 0, 0);
+            foreach (var e in new[] { panel, grips, panelShadow }) if (e != null) e.VerticalAlignment = VerticalAlignment.Top;
+            panel.Margin = from(0); if (grips != null) grips.Margin = from(0); panelShadow.Margin = from(24);
+            if (isleBar != null) { isleBar.VerticalAlignment = VerticalAlignment.Top; isleBar.Margin = new Thickness(0, 7 - panel.BorderThickness.Top + Math.Max(0, Math.Round((A - barLong) / 2 + Lower - top)), 0, 0); }
+        }
         void Settle()
         {
-            double at = Flat ? FlatAt : Gap; panel.Margin = grips.Margin = From(at); panelShadow.Margin = From(at - 24, 24);
+            double at = Flat ? FlatAt : Gap; panel.Margin = grips.Margin = From(at); panelShadow.Margin = From(at - 24, 24); if (Pole) SettlePole();
             flyout.Margin = PageFrom(PageAt); flyShadow.Margin = PageFrom(PageAt - 24, 24); pageGrip.Margin = PageFrom(PageAt + FlyW - 6);
         }
 
         // At the right the window always has its full width: one that grew to the left would jump at every page.
-        void Widen(double w) { if (Pole) w = Math.Max(w, 2 * Gap + PoleBar + PoleBody + 10 + FlyW + 60); if (Flat) { double full = Here0.Width / scale; if (Width != full) Width = full; return; } Width = OnRight ? Math.Min((2 * Gap + MaxWide + MaxStash + 60) * Zoom, shown || area.Width > 0 ? area.Width / scale : 99999) : w * Zoom; }
+        void Widen(double w) { if (Pole) w = Math.Max(w, 2 * Gap + PoleBar + PoleBody + 10 + FlyW + 60); if (Flat) { double full = Here0.Width / scale; if (Width != full) Width = full; return; } w = Math.Max(w, dockWide); Width = OnRight ? Math.Min((2 * Gap + MaxWide + MaxStash + 60) * Zoom, shown || area.Width > 0 ? area.Width / scale : 99999) : w * Zoom; }
 
         int SeatX(System.Drawing.Rectangle a)
         {
@@ -124,7 +136,12 @@ namespace EdgeDock
             // The edge that is nearest to the mouse, or that the panel has been pushed against.
             var far = new[] { Math.Min(c.X - b.Left, p.X - wa.Left), Math.Min(b.Right - c.X, wa.Right - q.X), Math.Min(c.Y - b.Top, p.Y - wa.Top), Math.Min(b.Bottom - c.Y, wa.Bottom - q.Y) };
             side = Array.IndexOf(far, far.Min()); int was = Side; string open = isle; bool lying = side >= AtTop, turns = lying != was >= AtTop; double w = q.X - p.X, h = q.Y - p.Y;
-            if (turns || open != "") { try { Store.C.Side = side; isle = ""; w = PanelW * K; h = PanelTall(wa) * K; } finally { Store.C.Side = was; isle = open; } }
+            if (turns || open != "") 
+            {
+                int look = Store.C.SideLook, flat = Store.C.FlatLook, fw = Store.C.FlatWidth, fh = Store.C.FlatHeight; double bar = barLong;
+                try { KeepLook(side); Store.C.Side = side; isle = ""; if (turns) barLong = barLongs[lying ? 1 : 0]; w = PanelW * K; h = PanelTall(wa) * K; }
+                finally { Store.C.Side = was; Store.C.SideLook = look; Store.C.FlatLook = flat; Store.C.FlatWidth = fw; Store.C.FlatHeight = fh; barLong = bar; isle = open; }
+            }
             // In another shape its middle goes where the mouse is.
             double g = Gap * K, across = Math.Max(0, wa.Width - 2 * g - w), down = Math.Max(0, wa.Height - 2 * g - h), at = lying ? ((turns ? c.X - w / 2 : p.X) - wa.Left - g) / Math.Max(1, across) : ((turns ? c.Y - h / 2 : p.Y) - wa.Top - g) / Math.Max(1, down);
             at = Math.Max(0, Math.Min(1, at)); share = Math.Abs(at - 0.5) < 0.04 ? 0.5 : Math.Round(at, 4); // the middle is easy to find again
@@ -139,9 +156,16 @@ namespace EdgeDock
             SetSide(side);
         }
 
+        // The panel looks the same at every edge: cards stay cards, an island stays an island.
+        static void KeepLook(int side)
+        {
+            var c = Store.C; if (c.Light || side >= AtTop == Flat) return;
+            if (Flat) c.SideLook = FlatLook; else if (c.FlatLook != SideLook) { c.FlatLook = SideLook; c.FlatWidth = c.FlatHeight = 0; }
+        }
+
         void SetSide(int side)
         {
-            isle = ""; Store.C.Side = side; Store.Save(); edges = Edges(); Ui.Flip = OnRight; Ui.Over = Side == AtTop ? 1 : Side == AtBottom ? -1 : 0;
+            KeepLook(side); isle = ""; Store.C.Side = side; Store.Save(); edges = Edges(); Ui.Flip = OnRight; Ui.Over = Side == AtTop ? 1 : Side == AtBottom ? -1 : 0;
             if (!shown) { Gone(); Build(); return; }
             EndShift(); Land(); screenBeside = Beside(area);
             Relayout(); Seat(); entered = false; outSince = null; // the mouse is still where the panel was

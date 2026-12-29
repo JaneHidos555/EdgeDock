@@ -113,10 +113,10 @@ namespace EdgeDock
             double w = (Laid ? AppsW - 16 : Deck ? PanelW - 2 - 16 - 64 - 8 - 12 : MainW - 24) - 2;
             double t = w - 2 * TilePad - 2;
             // In whole pixels, or rounding would push the last one into the next line.
-            double n = Math.Floor(t / 42);
+            double n = Math.Max(1, Math.Floor(t / (TilePx + TileGap))), one = TrayPx + TrayGap + 0.5;
             if (Laid && grid.Children.Count > 0) { int all = grid.Children.Count, lines = (int)Math.Ceiling(all / n); n = Math.Ceiling((double)all / lines); } // even lines instead of a full one and a rest
-            grid.ItemWidth = Math.Min(Laid ? 60 : 999, Math.Floor((t * K - 2) / n) / K); grid.MaxWidth = Laid ? n * grid.ItemWidth + 1 : double.PositiveInfinity;
-            trayRow.ItemWidth = Math.Floor(((w - 12) * K - 2) / Math.Floor((w - 12) / 28.5)) / K;
+            grid.ItemWidth = Math.Min(Laid ? TilePx + TileGap + 18 : 999, Math.Floor((t * K - 2) / n) / K); grid.MaxWidth = Laid ? n * grid.ItemWidth + 1 : double.PositiveInfinity;
+            trayRow.ItemWidth = Math.Floor(((w - 12) * K - 2) / Math.Floor((w - 12) / one)) / K;
         }
 
         // ---------- load meter ----------
@@ -141,7 +141,8 @@ namespace EdgeDock
                 to.Children.Add(new Border { Height = 3, CornerRadius = new CornerRadius(1.5), Background = Theme.Track, Margin = new Thickness(0, 3, 0, cpu && !Slender ? (Board ? 3 : 7) : 1), Child = bar });
                 if (cpu) { cpuText = n; cpuBar = bar; } else { memText = n; memBar = bar; }
             };
-            line("CPU", true); line("内存", false);
+            line("CPU", true); line("内存", false); plugMeter = new StackPanel { Visibility = Visibility.Collapsed }; if (!Laid) p.Children.Add(plugMeter);
+            if (Board) { plugMeter.Width = MeterW; plugMeter.Margin = new Thickness(12, 0, 0, 0); var both = new StackPanel { Orientation = Orientation.Horizontal }; both.Children.Add(p); both.Children.Add(plugMeter); p = both; }
             var b = Ui.Hoverable(p, 11);
             b.Padding = Board ? new Thickness(6, 1, 6, 1) : new Thickness(6, 6, 6, 7); b.HorizontalAlignment = HorizontalAlignment.Center; b.Margin = new Thickness(0, 4, 0, 4);
             Ui.Tip(b, "点一下打开任务管理器，右键清理内存", PlacementMode.Right); b.MouseRightButtonUp += (s, e) => { e.Handled = true; MemoryMenu(b); };

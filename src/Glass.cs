@@ -104,7 +104,7 @@ namespace EdgeDock
             if (own != null) tint = new float[] { own.Value.R, own.Value.G, own.Value.B };
             if (frosted) bend = 0;
             // 0.7 is the look as designed; above it closes up, below it gets clearer.
-            float more = (float)Math.Max(0, (opacity - 0.7) / 0.3), less = (float)Math.Min(1, 0.4 + 0.6 * opacity / 0.7);
+            float more = (float)Math.Max(0, (opacity - 0.7) / 0.3), less = (float)Math.Min(1, 0.4 + 0.6 * opacity / 0.7); if (own != null) less = Math.Max(less, dark ? 0.94f : 0.88f); // a chosen colour is meant to be seen, and to be read on
             Parallel.For(0, height, j =>
             {
                 var c = new float[3];

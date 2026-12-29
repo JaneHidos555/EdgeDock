@@ -65,6 +65,7 @@ namespace EdgeDock
             var c = Store.C;
             Action apply = () => { Store.Save(); Relayout(); };
 
+            if (!Lean) LookSettings(p);
             Heading(p, "主题");
             var g = Group(p);
             Choice(g, "配色", new[] { "跟随系统", "浅色", "深色" }, c.Theme, i => { c.Theme = i; apply(); });
@@ -126,7 +127,7 @@ namespace EdgeDock
             Range(g, Flat ? "页面高度" : "面板高度", Math.Max(MinHigh, Math.Min(c.PanelHeight, high)), MinHigh, high, Math.Min(780, high), v => v >= high ? "撑满" : v + "px", v => { c.PanelHeight = v >= high ? 9999 : v; apply(); });
             Range(g, "暂存宽度", Math.Max(MinStash, Math.Min(MaxStash, c.StashWidth)), MinStash, MaxStash, StashDefault, v => v + "px", v => { c.StashWidth = v; apply(); });
             Range(g, "圆角", c.Radius, 0, 42, 22, v => v + "px", v => { c.Radius = v; apply(); });
-
+            IconSizes(p);
         }
 
         static Border Pill(string text)

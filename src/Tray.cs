@@ -124,7 +124,7 @@ namespace EdgeDock
                 ChangeWindowMessageFilterEx(window, WM_COPYDATA, 1, IntPtr.Zero);
                 Front();
                 // Everybody announces the icons again, as after a restart of Explorer.
-                SendNotifyMessage(new IntPtr(0xFFFF), RegisterWindowMessage("TaskbarCreated"), IntPtr.Zero, IntPtr.Zero);
+                Everybody(RegisterWindowMessage("TaskbarCreated"));
                 since = DateTime.UtcNow; compared = 0; if (quick != null) quick.Interval = 30; // they all answer now, and must find this window first
             }
             else if (FindWindowEx(IntPtr.Zero, IntPtr.Zero, Cls, null) != window) Front();
@@ -206,7 +206,7 @@ namespace EdgeDock
                 if (all == null) // older systems: everybody is asked a second time
                 {
                     listed = false;
-                    if (first) { int m = RegisterWindowMessage("TaskbarCreated"); SendNotifyMessage(new IntPtr(0xFFFF), m, IntPtr.Zero, IntPtr.Zero); IntPtr h = IntPtr.Zero; for (int n = 0; n < 5000 && (h = FindWindowEx(new IntPtr(-3), h, null, null)) != IntPtr.Zero; n++) SendNotifyMessage(h, m, IntPtr.Zero, IntPtr.Zero); }
+                    if (first) { int m = RegisterWindowMessage("TaskbarCreated"); Everybody(m); IntPtr h = IntPtr.Zero; for (int n = 0; n < 5000 && (h = FindWindowEx(new IntPtr(-3), h, null, null)) != IntPtr.Zero; n++) SendNotifyMessage(h, m, IntPtr.Zero, IntPtr.Zero); }
                     else { DropStandIns(); Search(); }
                     return;
                 }
@@ -244,8 +244,23 @@ namespace EdgeDock
             uint pid; if (h == IntPtr.Zero || Native.GetWindowThreadProcessId(h, out pid) == 0) return;
             Again(pid, Tops().Where(x => { uint p; Native.GetWindowThreadProcessId(x, out p); return p == pid; }).ToList());
         }
+        // These reach into Explorer whenever they hear that there is a new taskbar. It has not really been made anew, and Explorer
+        // may crash when they do it twice. So everybody hears of it but them.
+        static bool Meddles(string app) { return app.StartsWith("TranslucentTB", StringComparison.OrdinalIgnoreCase); }
+        static void Everybody(int m)
+        {
+            bool there = false; foreach (var p in System.Diagnostics.Process.GetProcesses()) using (p) if (Meddles(p.ProcessName)) there = true;
+            if (!there) { SendNotifyMessage(new IntPtr(0xFFFF), m, IntPtr.Zero, IntPtr.Zero); return; }
+            var skip = new Dictionary<uint, bool>();
+            EnumWindows((h, x) =>
+            {
+                uint p; Native.GetWindowThreadProcessId(h, out p); bool no; if (!skip.TryGetValue(p, out no)) skip[p] = no = Meddles(AppOf(h));
+                if (!no) SendNotifyMessage(h, m, IntPtr.Zero, IntPtr.Zero); return true;
+            }, IntPtr.Zero);
+        }
         static void Again(uint pid, List<IntPtr> windows)
         {
+            if (windows.Count > 0 && Meddles(AppOf(windows[0]))) return;
             lock (asked) { int n; asked.TryGetValue(pid, out n); if (n >= 3) return; asked[pid] = n + 1; } // it may not know how to
             int m = RegisterWindowMessage("TaskbarCreated");
             foreach (var h in windows) SendNotifyMessage(h, m, IntPtr.Zero, IntPtr.Zero);
@@ -470,7 +485,7 @@ namespace EdgeDock
 
         void RefreshTray()
         {
-            if (shown) Tray.Look();
+            if (shown) { Tray.Look(); ReadBin(); }
             var list = Store.C.Hidden.Contains("tray") ? new List<TrayIcon>() : Tray.Icons();
             bool folded = Store.C.Collapsed.Contains(TrayFold);
             trayBox.Visibility = list.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -488,7 +503,7 @@ namespace EdgeDock
             foreach (var i in list) // icons that change, such as a thermometer, only get a new picture
             {
                 var p = trayShown[i.Key];
-                if (p.Key.Tag != i.Image) Crisp.Show(p.Key, i.Image, Tray.ExeOf(i), 17, K);
+                if (p.Key.Tag != i.Image) Crisp.Show(p.Key, i.Image, Tray.ExeOf(i), TrayPx, K);
                 string tip = i.Tip.Trim().Length > 0 ? i.Tip.Trim() : i.App;
                 if (p.Value.Text != tip) p.Value.Text = tip;
             }
@@ -496,8 +511,8 @@ namespace EdgeDock
 
         FrameworkElement TrayButton(TrayIcon t)
         {
-            var img = Ui.Img(17);
-            var b = Ui.Hoverable(img, 8); b.Width = 28.5; b.Height = 28; b.Tag = t.Key;
+            var img = Ui.Img(TrayPx);
+            var b = Ui.Hoverable(img, 8); b.Width = TrayPx + TrayGap + 0.5; b.Height = TrayPx + TrayGap; b.Tag = t.Key;
             Ui.Tip(b, t.Tip, PlacementMode.Top);
             trayShown[t.Key] = new KeyValuePair<Image, TextBlock>(img, (TextBlock)((ToolTip)b.ToolTip).Content);
             b.MouseLeftButtonDown += (s, e) => { e.Handled = true; if (e.ClickCount == 2) Tray.Click(t, false, true); };

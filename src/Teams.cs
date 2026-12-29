@@ -107,7 +107,8 @@ namespace EdgeDock
             {
                 try
                 {
-                    if (!Until(() => !Native.IsIconic(h), 700) || Native.IsHungAppWindow(h)) return;
+                    bool there = Until(() => There9(h), 700); if (Native.IsHungAppWindow(h)) return;
+                    if (!there) { Otherwise(h); return; }
                     if (!Until(() => Foremost(h), 250)) Raise(new List<IntPtr> { h });
                     if (OnScreen(h) || Until(() => OnScreen(h), 600) || !Foremost(h)) return; // may be sliding in by itself
                     Native.RECT r; Native.GetWindowRect(h, out r); var a = WF.Screen.FromPoint(new System.Drawing.Point(c.X, c.Y)).WorkingArea;
@@ -115,6 +116,19 @@ namespace EdgeDock
                 }
                 catch (Exception e) { Util.Log(e); }
             });
+        }
+        static bool There9(IntPtr h) { Native.RECT r; return Native.IsWindowVisible(h) && !Native.IsIconic(h) && Native.GetWindowRect(h, out r) && r.R - r.L >= 40 && r.B - r.T >= 40; }
+        // Some programs (Foxmail) have an empty window that only stands for them, with the real one behind it or hidden. Asked the way
+        // the taskbar asks it, else by its icon beside the clock, else by starting the program again, which brings the one that runs.
+        static void Otherwise(IntPtr h)
+        {
+            uint pid; Native.GetWindowThreadProcessId(h, out pid); string exe = Named.PathOf(pid); if (exe == null) return; string aumid = Native.WindowAumid(h);
+            Func<IntPtr> real = () => { IntPtr f = IntPtr.Zero; Native.EnumWindows((x, l) => { uint p; Native.GetWindowThreadProcessId(x, out p); if (p != pid || !There9(x) || (Native.GetWindowLong(x, -20) & 0x08000000) != 0 || Native.Title(x).Length == 0) return true; f = x; return false; }, IntPtr.Zero); return f; };
+            Func<int, bool> came = ms => { IntPtr f = IntPtr.Zero; if (!Until(() => (f = real()) != IntPtr.Zero, ms)) return false; Native.Activate(f); if (!Until(() => Foremost(f), 250)) Raise(new List<IntPtr> { f }); return true; };
+            if (came(50)) return;
+            Native.PostMessage(h, 0x112, new IntPtr(0xF120), IntPtr.Zero); if (came(700)) return;
+            if (Recall.Back(exe, aumid) || came(100)) return;
+            Util.Start(exe); came(3000);
         }
         // Enough of it to be found.
         internal static bool OnScreen(IntPtr h)
@@ -264,7 +278,7 @@ namespace EdgeDock
         public async void OpenTeam(Team t, IntPtr before, SpaceItem want = null)
         {
             lastTeam = t; Native.POINT c; Native.GetCursorPos(out c); List<string> lost;
-            try { lost = await scanner.Gather(t, before, teamWindows, WF.Screen.FromPoint(new System.Drawing.Point(c.X, c.Y)), Store.C.NoStrip || Store.C.StripFree ? 0 : TeamStrip.Wide * Store.C.Zoom / 100.0, () => Dispatcher.BeginInvoke(new Action(() => ShowStrip(t))), want); }
+            try { lost = await scanner.Gather(t, before, teamWindows, WF.Screen.FromPoint(new System.Drawing.Point(c.X, c.Y)), Store.C.NoStrip || Store.C.StripFree ? 0 : TeamStrip.Wide * StripBy * Store.C.Zoom / 100.0, () => Dispatcher.BeginInvoke(new Action(() => ShowStrip(t))), want); }
             catch (Exception e) { Util.Log(e); lost = new List<string> { e.Message }; }
             Store.Save(); if (shown) scanner.Wake();
             if (lost.Count > 0) Held(() => Ui.Say("「" + t.Title + "」里这些没有打开：\n\n" + string.Join("\n", lost)));
