@@ -2,10 +2,17 @@
   "id": "countdown",
   "name": "倒数日",
   "author": "JaneHidos555",
-  "version": "1.0",
-  "description": "离考试、生日、放假还有几天。日期写在一个文本文件里，一行一个。",
+  "version": "1.2",
+  "description": "离考试、生日、放假还有几天。日期在插件设置里加。",
   "glyph": "E787",
+  "color": "#C86A78",
+  "icon": "icon.png",
+  "place": "clock",
   "run": "main.ps1",
   "refresh": 600,
-  "win7": false
+  "win7": false,
+  "settings": [
+    { "key": "days", "type": "list", "name": "日期", "note": "先写日期，空一格，再写名字，比如 2027-06-07 高考" },
+    { "key": "past", "type": "switch", "name": "过了的日子也显示", "default": true }
+  ]
 }
