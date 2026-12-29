@@ -2,10 +2,17 @@
   "id": "pomodoro",
   "name": "番茄钟",
   "author": "JaneHidos555",
-  "version": "1.0",
-  "description": "专注 25 分钟，休息 5 分钟。点一下开始，再点一下停下。",
+  "version": "1.2",
+  "description": "点一下开始专注，再点一下停下。时长在插件设置里改。",
   "glyph": "E916",
+  "color": "#E0483C",
+  "icon": "icon.png",
+  "place": "card",
   "run": "main.ps1",
   "refresh": 10,
-  "win7": false
+  "win7": false,
+  "settings": [
+    { "key": "focus", "type": "number", "name": "专注多久", "min": 5, "max": 120, "unit": "分钟", "default": 25 },
+    { "key": "rest", "type": "number", "name": "休息多久", "min": 1, "max": 60, "unit": "分钟", "default": 5 }
+  ]
 }
