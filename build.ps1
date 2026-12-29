@@ -38,6 +38,8 @@ $refs = @(
 ) | ForEach-Object { "/r:$fw\$_" }
 # Codes that are not in this folder are left out, and so is their line on the page.
 $codes = 'group', 'wechat', 'alipay' | Where-Object { Test-Path "$PSScriptRoot\src\codes\$_.png" } | ForEach-Object { "/resource:$PSScriptRoot\src\codes\$_.png,$_.png" }
+# Our own plugins go into the program: pack.ps1 of the plugins puts them there.
+$codes = @($codes) + @(Get-ChildItem "$PSScriptRoot\src\own", "$PSScriptRoot\src\art" -File -ErrorAction SilentlyContinue | ForEach-Object { "/resource:$($_.FullName),$($_.Name)" })
 $more = @(); $manifest = 'app.manifest'
 if ($Win7) {
     $refs = $refs | Where-Object { $_ -notmatch 'WindowsRuntime' }; $manifest = 'win7\app.manifest'
