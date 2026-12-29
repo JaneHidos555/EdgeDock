@@ -1,0 +1,14 @@
+{
+  "id": "mouse",
+  "name": "鼠标调节",
+  "author": "JaneHidos555",
+  "version": "1.0",
+  "description": "直接拖着调指针速度和滚轮，不用去系统设置里找。",
+  "glyph": "E962",
+  "color": "#5C6B7A",
+  "icon": "icon.png",
+  "place": "card",
+  "run": "main.ps1",
+  "stay": true,
+  "needs": "2.11"
+}
