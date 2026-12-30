@@ -42,7 +42,7 @@ namespace EdgeDock
                 foreach (var r in sec.Rows)
                     if (IsDismissed(r.Key)) continue;
                     else if (owned.Contains(r.Key))
-                        { var q = r.Copy(); q.Icon = r.Icon ?? sec.Icon; found[r.Key] = q; }
+                        { var q = r.Key.StartsWith("plugin:") ? r : r.Copy(); /* those get new values while they are shown */ if (q != r) q.Icon = r.Icon ?? sec.Icon; found[r.Key] = q; }
                     else v.Rows.Add(r);
                 List<string> order;
                 if (c.Orders.TryGetValue(v.Id, out order)) v.Rows = Sort(v.Rows, r => r.Key, order);
@@ -218,7 +218,7 @@ namespace EdgeDock
             sections.Children.Add(bar);
             if (folded) return;
 
-            int limit = Split ? 999 : Store.C.Rows; // a page of their own has room for all
+            int limit = Split || Dialled(sec) ? 999 : Store.C.Rows; // a page of their own has room for all
             bool all = expanded.Contains(sec.Id);
             int shown = all ? sec.Rows.Count : Math.Min(limit, sec.Rows.Count);
             for (int k = 0; k < shown; k++) AddRow(sec, k, k == 0, k == shown - 1 && sec.Rows.Count <= limit);
@@ -248,7 +248,13 @@ namespace EdgeDock
 
         void AddRow(ViewSec sec, int index, bool first, bool last)
         {
-            var r = sec.Rows[index]; var d = new DockPanel();
+            var r = sec.Rows[index]; var plug = r.Key.StartsWith("plugin:") ? Plugins.All.FirstOrDefault(p => p.Sec == r.Home) : null;
+            if (r.Kind != null && plug != null)
+            {
+                var dial = Dial(plug, r, listMoves); if (r.Kind == "number") dial.Margin = new Thickness(0, 0, 0, -3);
+                sections.Children.Add(Slab(new Border { Child = dial, Padding = new Thickness(8, 6, 8, 7), Background = Brushes.Transparent, ContextMenu = RowMenu(sec, r) }, new Place { Sec = sec, Index = index }, first, last)); return;
+            }
+            var d = new DockPanel();
             FrameworkElement ic;
             if (r.Icon != null) ic = AppFace(r.App, r.Icon, 16); else ic = Ui.Glyph(r.Glyph, 13, Theme.Sub);
             ic.Width = 16; ic.Margin = new Thickness(0, 0, 9, 0); d.Children.Add(ic);
@@ -259,8 +265,8 @@ namespace EdgeDock
                 x.Margin = new Thickness(6, -2, -3, -2); x.Visibility = Visibility.Collapsed;
                 DockPanel.SetDock(x, Dock.Right); d.Children.Add(x);
             }
-            if (r.Time != null) { t = Ui.Text(r.Time, 11, Theme.Sub); t.Margin = new Thickness(6, 0, 0, 0); DockPanel.SetDock(t, Dock.Right); d.Children.Add(t); }
-            d.Children.Add(Ui.Text(r.Title, 13, Theme.Text, r.Active));
+            if (r.Time != null) { t = Ui.Text(r.Time, 11, SubInk(r)); if (plug != null) { var said = t; listMoves.Add(new KeyValuePair<Plugin, Action>(plug, () => said.Text = r.Time ?? "")); } t.Margin = new Thickness(6, 0, 0, 0); DockPanel.SetDock(t, Dock.Right); d.Children.Add(t); }
+            d.Children.Add(Ui.Text(r.Title, 13, Ink(r), r.Active));
             var b = Ui.Hoverable(d, 10, r.Active ? Theme.Active : null);
             if (x != null)
             {

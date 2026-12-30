@@ -165,6 +165,9 @@ namespace EdgeDock
         void ShowPanel(WF.Screen sc)
         {
             bool deep = tileApp != null; tileApp = null;
+#if WIN7
+            Shots.Front();
+#endif
             var wa = sc.WorkingArea; if (Slender && isle != "") { isle = ""; Build(); } // small again
             else if (deep && Tiled) DrawTiles();
             if ((DateTime.UtcNow - hiddenAt).TotalMinutes > 2) picked.Clear(); // long forgotten
@@ -488,12 +491,12 @@ namespace EdgeDock
             snap = s;
             if (dragItem != null && (hold > 0 || Mouse.LeftButton == MouseButtonState.Pressed)) return; // do not redraw under a drag
             if (moving) return;
-            if (sig == signature) return;
+            if (sig == signature) return; if (listLate = ListHeld()) return;
             string apps = s.AppSignature();
             if (signature == null || apps != appSignature || plugTiles != PlugTiles()) { appSignature = apps; RebuildGrid(); } // a page with a new title does not touch the icons
             signature = sig;
             DrawPlugins();
-            sections.Children.Clear();
+            sections.Children.Clear(); listMoves.Clear();
             views = Arrange(s);
             if (!Listed) { } else if (Tiled) DrawTiles(); else foreach (var v in views) AddSection(v); // empty groups too: what was just made has to be seen
             if (noWindows != null) noWindows.Visibility = Laid && sections.Children.Count == 0 ? Visibility.Visible : Visibility.Collapsed;

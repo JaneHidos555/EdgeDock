@@ -15,6 +15,7 @@ namespace EdgeDock
     {
         [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h, int how);
         [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr h);
+        [DllImport("user32.dll")] static extern bool RedrawWindow(IntPtr h, IntPtr part, IntPtr region, int how);
         delegate bool Each(IntPtr h, IntPtr l);
         [DllImport("user32.dll")] static extern bool EnumWindows(Each e, IntPtr l);
 
@@ -62,8 +63,14 @@ namespace EdgeDock
                 return false;
             };
             if (icon != null) { Tray.Click(icon, false, false); if (came(1500)) return true; }
-            foreach (var h in kept.Take(1)) { ShowWindowAsync(h, 5); if (came(700)) return true; }
-            if (icon != null && small.SetEquals(Tray.Seen(own))) { Tray.Click(icon, false, true); if (came(900)) return true; } // some want it twice; not when a menu has opened
+            Func<bool> twice = () => { if (icon == null || !small.SetEquals(Tray.Seen(own))) return false; Tray.Click(icon, false, true); return came(900); }; // some want it twice; not when a menu has opened
+#if WIN7
+            if (twice()) return true; // shown by somebody else, some stay an empty grey frame there: only when nothing else helps
+#endif
+            foreach (var h in kept.Take(1)) { ShowWindowAsync(h, 5); if (came(700)) { RedrawWindow(h, IntPtr.Zero, IntPtr.Zero, 0x485); return true; } }
+#if !WIN7
+            if (twice()) return true;
+#endif
             return false;
         }
 

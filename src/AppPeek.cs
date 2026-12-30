@@ -33,7 +33,17 @@ namespace EdgeDock
             int n = Math.Min(Most, rows.Count), cols = n > 4 ? 3 : n > 1 ? 2 : 1, lines = (n + cols - 1) / cols; bool more = rows.Count > n;
             double w = cols * CardW + 2 * Edge, h = lines * CardH + 2 * Edge + (more ? 22 : 0);
             Background = new SolidColorBrush(Theme.Back);
-            var all = new Canvas(); var live = new List<Tuple<IntPtr, Rect>>();
+            var all = new Canvas(); var live = new List<Tuple<IntPtr, Rect, Action>>();
+            // What stands there when Windows has no live picture: the one seen last, or the icon with a word below it.
+            Action<Grid, Row, string> still = (body, r, say) =>
+            {
+                var old = Shots.Get(r.Shot);
+                if (old != null) { body.Children.Add(new Image { Source = old, Stretch = Stretch.Uniform, Margin = new Thickness(8, 0, 8, 2), Opacity = 0.75 }); return; }
+                var big = Ui.Img(32); big.HorizontalAlignment = HorizontalAlignment.Center; big.Margin = new Thickness(0, 0, 0, 9); IntPtr of = r.Peek;
+                System.Threading.Tasks.Task.Run(() => { var own = IconOf(of); big.Dispatcher.BeginInvoke(new Action(() => { if (own != null) big.Source = own; else big.Visibility = Visibility.Collapsed; })); });
+                var none = Ui.Text(say, 12, Theme.Sub); none.FontFamily = Theme.Font; none.HorizontalAlignment = HorizontalAlignment.Center;
+                var two = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; two.Children.Add(big); two.Children.Add(none); body.Children.Add(two);
+            };
             for (int i = 0; i < n; i++)
             {
                 var r = rows[i]; double x0 = Edge + i % cols * CardW, y0 = Edge + i / cols * CardH;
@@ -51,10 +61,8 @@ namespace EdgeDock
                 var card = new DockPanel(); DockPanel.SetDock(head, Dock.Top); card.Children.Add(head); card.Children.Add(body);
                 var b = Ui.Hoverable(card, 8); b.Width = CardW; b.Height = CardH; b.Cursor = Cursors.Hand; Ui.Click(b, () => open(r));
                 Canvas.SetLeft(b, x0); Canvas.SetTop(b, y0); all.Children.Add(b);
-                if (!Native.IsIconic(r.Peek)) { live.Add(Tuple.Create(r.Peek, new Rect(x0 + 8, y0 + 30, CardW - 16, PicH - 2))); continue; }
-                var old = Shots.Get(r.Shot);
-                if (old != null) body.Children.Add(new Image { Source = old, Stretch = Stretch.Uniform, Margin = new Thickness(8, 0, 8, 2), Opacity = 0.75 });
-                else { var none = Ui.Text("已最小化", 12, Theme.Sub); none.FontFamily = Theme.Font; none.HorizontalAlignment = HorizontalAlignment.Center; body.Children.Add(none); }
+                if (!Native.IsIconic(r.Peek)) { live.Add(Tuple.Create(r.Peek, new Rect(x0 + 8, y0 + 30, CardW - 16, PicH - 2), (Action)(() => still(body, r, NoPicture)))); continue; }
+                still(body, r, "已最小化");
             }
             if (more) { var t = Ui.Text("还有 " + (rows.Count - n) + " 个窗口", 11.5, Theme.Sub); t.FontFamily = Theme.Font; Canvas.SetLeft(t, Edge + 8); Canvas.SetTop(t, Edge + lines * CardH + 2); all.Children.Add(t); }
             Content = all;
@@ -66,9 +74,9 @@ namespace EdgeDock
             Width = W / scale; Height = H / scale;
             foreach (var x in live)
             {
-                IntPtr id; if (DwmRegisterThumbnail(hwnd, x.Item1, out id) != 0) continue;
+                IntPtr id; if (Dead || DwmRegisterThumbnail(hwnd, x.Item1, out id) != 0) { x.Item3(); continue; }
                 others.Add(id);
-                Native.SIZE s; DwmQueryThumbnailSourceSize(id, out s); if (s.W < 1 || s.H < 1) continue;
+                Native.SIZE s; DwmQueryThumbnailSourceSize(id, out s); if (s.W < 1 || s.H < 1) { x.Item3(); continue; }
                 double f = Math.Min(x.Item2.Width * scale / s.W, x.Item2.Height * scale / s.H); if (f > 1) f = 1;
                 int tw = (int)(s.W * f), th = (int)(s.H * f), l = (int)(x.Item2.X * scale + (x.Item2.Width * scale - tw) / 2), o = (int)(x.Item2.Y * scale + (x.Item2.Height * scale - th) / 2);
                 var p = new PROPS { flags = 1 | 4 | 8, opacity = 255, visible = 1, to = new Native.RECT { L = l, T = o, R = l + tw, B = o + th } };

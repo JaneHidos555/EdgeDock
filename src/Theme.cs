@@ -125,6 +125,13 @@ namespace EdgeDock
             if (string.IsNullOrEmpty(s)) return false;
             try { c = (Color)ColorConverter.ConvertFromString(s); c.A = 255; return true; } catch (FormatException) { return false; }
         }
+        // A colour somebody else chose, for writing: moved as far from the background as it takes to be read.
+        public static Brush Ink(string own, Brush other)
+        {
+            Color c; if (own == null || !TryColor(own, out c)) return other;
+            for (int n = 0; n < 24 && Math.Abs(Light(c) - Light(Back)) < 80; n++) c = Mix(c, Dark ? Colors.White : Colors.Black, 0.08);
+            return Solid(c, 1);
+        }
         static Color Pick(string own, uint standard)
         {
             Color c;

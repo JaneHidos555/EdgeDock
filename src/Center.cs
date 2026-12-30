@@ -62,7 +62,7 @@ namespace EdgeDock
             string w = (p.BatteryChargeStatus & System.Windows.Forms.BatteryChargeStatus.NoSystemBattery) != 0 ? "" : " · " + Math.Round(p.BatteryLifePercent * 100) + "%";
             w = "周" + "日一二三四五六"[(int)n.DayOfWeek] + w;
             if (clockPower.Text != w) clockPower.Text = w;
-            foreach (var a in plugTicks.ToList()) a();
+            foreach (var a in plugTicks.ToList()) a(); foreach (var a in listMoves.ToList()) a.Value();
             if (centerOpen && centerPage != "") { if ((n - sysRead).TotalSeconds > (centerPage == "sound" ? 0.8 : 2.5)) ReadPage(); }
             else if (centerOpen && (n - sysRead).TotalSeconds > 2) ReadSystem();
         }

@@ -27,7 +27,7 @@ namespace EdgeDock
         {
             var homes = new Dictionary<string, Section>(); foreach (var s in snap.Sections) homes[s.Title] = s;
             var all = new List<Prog>();
-            foreach (var v in views.Where(x => x.Own == null)) // the groups are lists of their own, above
+            foreach (var v in views.Where(x => x.Own == null && !Dialled(x))) // the groups are lists of their own, above
                 foreach (var r in v.Rows)
                 {
                     Section home; if (r.Home == null || !homes.TryGetValue(r.Home, out home)) home = null;
@@ -39,7 +39,7 @@ namespace EdgeDock
                         all.Add(p = new Prog
                         {
                             Key = key, App = app, Icon = r.App != null ? r.Icon : home != null ? home.Icon : v.Icon, Glyph = home != null && home.Glyph != null ? home.Glyph : v.Glyph ?? (r.Key.StartsWith("file:") ? "\uE8B7" : r.Glyph),
-                            Name = run != null ? Named.Of(run.Exe, 0, run.Aumid) : r.Key.StartsWith("file:") ? v.Title : r.Home ?? v.Title
+                            Name = run != null ? Named.Of(run.Exe, 0, run.Aumid) : r.Key.StartsWith("file:") || r.Key.StartsWith("plugin:") ? v.Title : r.Home ?? v.Title
                         });
                     }
                     p.Rows.Add(Tuple.Create(v, r));
@@ -55,10 +55,13 @@ namespace EdgeDock
             return all.OrderBy(p => p.Rows.Any(x => x.Item1.Own != null) ? 0 : 1).ThenBy(p => p.Rows.Any(x => x.Item1.Own != null) ? 0 : order.IndexOf(p.Key)).ToList();
         }
 
+        // A tile is too low for a slider: what can be set is listed line by line.
+        static bool Dialled(ViewSec v) { return v.Rows.Any(r => r.Kind != null); }
+
         // Fills the list. Called with every new state, so whatever is shown stays shown.
         void DrawTiles()
         {
-            sections.Children.Clear(); foreach (var v in views) if (v.Own != null) AddSection(v);
+            sections.Children.Clear(); listMoves.Clear(); foreach (var v in views) if (v.Own != null || Dialled(v)) AddSection(v);
             var all = Programs(); if (all.Count == 0) { tileApp = null; return; }
             var box = new StackPanel { Margin = new Thickness(0, Flat ? 2 : 10, 0, 2), Tag = new Place { Sec = new ViewSec { Id = "tiles" }, Index = -1 } };
             var one = all.FirstOrDefault(p => p.Key == tileApp);
@@ -162,7 +165,7 @@ namespace EdgeDock
             var i = alone ? ProgFace(p, 17) : r.Icon != null ? AppFace(r.App, r.Icon, 15) : Ui.Glyph(r.Glyph ?? "\uE7C4", 13, Theme.Sub); i.Width = size + 1; i.Margin = new Thickness(0, 0, 8, 0); d.Children.Add(i);
             string tip; Action close = Closer(x.Item1, r, out tip); Border off = null;
             if (close != null) { off = Ui.Button("\uE711", tip, close, 20, 10); off.Margin = new Thickness(4, 0, -2, 0); off.Visibility = Visibility.Collapsed; DockPanel.SetDock(off, Dock.Right); d.Children.Add(off); }
-            d.Children.Add(Ui.Text(r.Title, 12.5, Theme.Text, r.Active));
+            d.Children.Add(Ui.Text(r.Title, 12.5, Ink(r), r.Active));
             var b = TileBox(d, r.Active); b.Tag = "cell:" + r.Key;
             if (off != null) { b.MouseEnter += (s, e) => off.Visibility = Visibility.Visible; b.MouseLeave += (s, e) => off.Visibility = Visibility.Collapsed; }
             if (r.Peek != IntPtr.Zero && !Store.C.NoPeek) Peekable(b, r); else Ui.Tip(b, r.Title, PlacementMode.Top);

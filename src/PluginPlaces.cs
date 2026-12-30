@@ -23,7 +23,7 @@ namespace EdgeDock
         // Not every look has every place.
         internal static string PlaceNow(Plugin p)
         {
-            string s = PlaceWanted(p); var hidden = Store.C.Hidden; if (p.Dials && s != "app" && s != "card") return "dock"; // only there is room for sliders
+            string s = PlaceWanted(p); var hidden = Store.C.Hidden; if (p.Dials && (s == "clock" || s == "meter")) return "dock"; // no room for sliders there
             if (s == "clock" && (Slender || Drawer || hidden.Contains("clock"))) return "card";
             if (s == "meter" && (Slender || Drawer || hidden.Contains("perf") || !p.Rows.Any(r => r.Part >= 0))) return "card";
             return s == "list" && !Listed ? "app" : s;
@@ -67,7 +67,7 @@ namespace EdgeDock
             m.Items.Add(Ui.Item("关掉这个插件", () => { Plugins.Switch(p, false); if (settingsOpen) ShowSettings(); })); return m;
         }
         void OpenPlugin(Plugin p) { settingsPage = PluginsAt; settingsScroll = 0; plugOpen = p.Id; ShowSettings(); }
-        static bool Fits(Plugin p, string place) { if (p.Dials) return place == "dock" || place == "card" || place == "app"; return place != "meter" || p.Place == "meter" || PlaceWanted(p) == "meter" || p.Rows.Any(r => r.Part >= 0); }
+        static bool Fits(Plugin p, string place) { if (p.Dials) return place != "clock" && place != "meter"; return place != "meter" || p.Place == "meter" || PlaceWanted(p) == "meter" || p.Rows.Any(r => r.Part >= 0); }
 
         // What a row says beside its title. With a time to wait for it counts by itself, second by second.
         static string PlugSays(Row r)
@@ -104,8 +104,8 @@ namespace EdgeDock
             var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center }; DockPanel.SetDock(row, Dock.Right); head.Children.Add(row);
             if (low && dials.Count > 0) { Border b = null; b = Ui.Button("\uE9E9", "调节", () => PlugRows(p, b), bw, bs); row.Children.Add(b); }
             foreach (var x in keys.Take(low && dials.Count > 0 ? 2 : 3)) { var r = x; row.Children.Add(Ui.Button(r.Glyph, r.Time == null ? r.Title : r.Title + " · " + r.Time, () => UsePlug(r), bw, bs)); }
-            var t = new StackPanel { Margin = new Thickness(10, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center }; t.Children.Add(Ui.Text(name ?? p.Name, 13, Theme.Text, true));
-            var sub = Ui.Text(two ? whole(info[1]) : first != null ? PlugSays(first) ?? "" : say ?? "", 11.5, Theme.Sub); if (two) { var top = (TextBlock)t.Children[0]; top.Text = whole(first); top.FontSize = 12.5; Counts(p, first, () => top.Text = whole(first)); Counts(p, info[1], () => sub.Text = whole(info[1])); follow(() => { top.Text = whole(first); sub.Text = whole(info[1]); }); } if (sub.Text.Length > 0) t.Children.Add(sub);
+            var t = new StackPanel { Margin = new Thickness(10, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center }; t.Children.Add(Ui.Text(name ?? p.Name, 13, first != null ? Ink(first) : Theme.Text, true));
+            var sub = Ui.Text(two ? whole(info[1]) : first != null ? PlugSays(first) ?? "" : say ?? "", 11.5, two ? SubInk(info[1]) : first != null ? SubInk(first) : Theme.Sub); if (two) { var top = (TextBlock)t.Children[0]; top.Text = whole(first); top.FontSize = 12.5; Counts(p, first, () => top.Text = whole(first)); Counts(p, info[1], () => sub.Text = whole(info[1])); follow(() => { top.Text = whole(first); sub.Text = whole(info[1]); }); } if (sub.Text.Length > 0) t.Children.Add(sub);
             if (first != null)
             {
                 if (PlugPart(first) >= 0 && !two)
@@ -123,7 +123,7 @@ namespace EdgeDock
             var all = new StackPanel(); all.Children.Add(head); int most = p.Most > 0 ? p.Most : free > 0 ? 6 : 3;
             if (!low) foreach (var x in info.Skip(1).Take(most - 1))
             {
-                var r = x; var d = new DockPanel(); var v = Ui.Text(PlugSays(r) ?? "", 11.5, Theme.Sub); v.Margin = new Thickness(8, 0, 0, 0); DockPanel.SetDock(v, Dock.Right); d.Children.Add(v); d.Children.Add(Ui.Text(r.Title, 12.5, Theme.Text));
+                var r = x; var d = new DockPanel(); var v = Ui.Text(PlugSays(r) ?? "", 11.5, SubInk(r)); v.Margin = new Thickness(8, 0, 0, 0); DockPanel.SetDock(v, Dock.Right); d.Children.Add(v); d.Children.Add(Ui.Text(r.Title, 12.5, Ink(r)));
                 var b = r.Idle ? new Border { Child = d } : Ui.Hoverable(d, 8); b.Margin = new Thickness(43, all.Children.Count == 1 ? 3 : 0, 0, 0); b.Padding = new Thickness(7, 3, 7, 4); if (!r.Idle) Ui.Click(b, () => UsePlug(r)); all.Children.Add(b);
                 Counts(p, r, () => v.Text = PlugSays(r)); follow(() => v.Text = PlugSays(r) ?? "");
             }
@@ -134,14 +134,14 @@ namespace EdgeDock
 
         FrameworkElement PlugLine(Plugin p, Row r)
         {
-            var v = Ui.Text(PlugSays(r) ?? "", 12, Theme.Text, true); var n = Ui.Text(r.Title, 12, Theme.Sub); if (v.Text.Length > 0) n.Margin = new Thickness(0, 0, 6, 0);
+            var v = Ui.Text(PlugSays(r) ?? "", 12, Theme.Ink(r.SubTint, Theme.Text), true); var n = Ui.Text(r.Title, 12, Theme.Ink(r.Tint, Theme.Sub)); if (v.Text.Length > 0) n.Margin = new Thickness(0, 0, 6, 0);
             var d = new DockPanel { Margin = new Thickness(0, 1, 6, 2), HorizontalAlignment = HorizontalAlignment.Left, Background = Brushes.Transparent, ContextMenu = PlugMenu(p), Tag = p.Sec }; DockPanel.SetDock(v, Dock.Right); d.Children.Add(v); d.Children.Add(n);
             Ui.Tip(d, v.Text.Length > 0 ? r.Title + " " + v.Text : r.Title, PlacementMode.Bottom); PlugClick(d, r); Counts(p, r, () => v.Text = PlugSays(r)); plugMoves.Add(new KeyValuePair<Plugin, Action>(p, () => { v.Text = PlugSays(r) ?? ""; d.ToolTip = null; Ui.Tip(d, v.Text.Length > 0 ? r.Title + " " + v.Text : r.Title, PlacementMode.Bottom); })); return d;
         }
 
         FrameworkElement PlugBar(Plugin p, Row r)
         {
-            var red = new SolidColorBrush(Color.FromRgb(0xD9, 0x4B, 0x3D)); var d = new DockPanel(); var n = Ui.Text(Math.Round(r.Part * 100) + "%", 10.5, r.Warn ? red : Theme.Text, true); DockPanel.SetDock(n, Dock.Right); d.Children.Add(n); d.Children.Add(Ui.Text(r.Short ?? r.Title, 10.5, Theme.Sub));
+            var red = new SolidColorBrush(Color.FromRgb(0xD9, 0x4B, 0x3D)); var d = new DockPanel(); var n = Ui.Text(Math.Round(r.Part * 100) + "%", 10.5, r.Warn ? red : Theme.Text, true); DockPanel.SetDock(n, Dock.Right); d.Children.Add(n); d.Children.Add(Ui.Text(r.Short ?? r.Title, 10.5, Theme.Ink(r.Tint, Theme.Sub)));
             var b = new StackPanel { Margin = new Thickness(0, 6, 0, 0), Background = Brushes.Transparent, ContextMenu = PlugMenu(p), Tag = p.Sec }; b.Children.Add(d);
             b.Children.Add(new Border { Height = 3, CornerRadius = new CornerRadius(1.5), Background = Theme.Track, Margin = new Thickness(0, 3, 0, 1), Child = new Border { Height = 3, CornerRadius = new CornerRadius(1.5), Background = r.Warn ? red : Theme.Accent, HorizontalAlignment = HorizontalAlignment.Left, Width = MeterW * r.Part } });
             plugMoves.Add(new KeyValuePair<Plugin, Action>(p, () => { n.Text = Math.Round(r.Part * 100) + "%"; ((Border)((Border)b.Children[1]).Child).Width = MeterW * r.Part; }));
@@ -158,8 +158,8 @@ namespace EdgeDock
             {
                 var r = x; if (r.Kind != null) { m.Items.Add(DialItem(p, r)); continue; }
                 var d = new DockPanel { MinWidth = 190 }; FrameworkElement i; if (r.Icon != null) { var img = Ui.Img(16); Icons.Shell(img, r.Icon); i = img; } else i = Ui.Glyph(r.Glyph, 15, r.Warn ? new SolidColorBrush(Color.FromRgb(0xD9, 0x4B, 0x3D)) : Theme.Text);
-                i.Width = 20; i.Margin = new Thickness(0, 0, 10, 0); i.VerticalAlignment = VerticalAlignment.Center; d.Children.Add(i); var v = Ui.Text(PlugSays(r) ?? "", 11.5, Theme.Sub); v.Margin = new Thickness(18, 0, 0, 0); v.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(v, Dock.Right); d.Children.Add(v); popMoves.Add(new KeyValuePair<Plugin, Action>(p, () => v.Text = PlugSays(r) ?? ""));
-                d.Children.Add(new TextBlock { Text = r.Title, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 260, TextTrimming = TextTrimming.CharacterEllipsis }); var one = new MenuItem { Header = d }; one.Click += (s, e) => UsePlug(r); m.Items.Add(one);
+                i.Width = 20; i.Margin = new Thickness(0, 0, 10, 0); i.VerticalAlignment = VerticalAlignment.Center; d.Children.Add(i); var v = Ui.Text(PlugSays(r) ?? "", 11.5, SubInk(r)); v.Margin = new Thickness(18, 0, 0, 0); v.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(v, Dock.Right); d.Children.Add(v); popMoves.Add(new KeyValuePair<Plugin, Action>(p, () => v.Text = PlugSays(r) ?? ""));
+                d.Children.Add(new TextBlock { Text = r.Title, Foreground = Ink(r), VerticalAlignment = VerticalAlignment.Center, MaxWidth = 260, TextTrimming = TextTrimming.CharacterEllipsis }); var one = new MenuItem { Header = d }; one.Click += (s, e) => UsePlug(r); m.Items.Add(one);
             }
             m.Items.Add(new Separator()); m.Items.Add(Ui.Item("插件设置…", () => OpenPlugin(p))); Pop(m, at);
         }

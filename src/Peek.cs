@@ -21,6 +21,7 @@ namespace EdgeDock
         [DllImport("dwmapi.dll")] static extern int DwmUpdateThumbnailProperties(IntPtr id, ref PROPS p);
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int size);
 
+        internal static bool Dead; const string NoPicture = "暂时没有画面，切过去看一次就有"; // Dead: for trying out how it is without live pictures
         const double MaxW = 380, MaxH = 250, Pad = 10, Head = 30;
         readonly IntPtr hwnd; IntPtr picture;
         public string Source { get; private set; }
@@ -43,9 +44,10 @@ namespace EdgeDock
         public void Show(Row row, int left, int middle, System.Drawing.Rectangle area, double scale)
         {
             Drop(); Choosing = IsHitTestVisible = false; IntPtr h = row.Peek; string title = row.Title;
-            if (DwmRegisterThumbnail(hwnd, h, out picture) != 0) { picture = IntPtr.Zero; Hide(); return; }
+            // Without Aero (Windows 7) there is no live picture: then the one seen last.
+            bool none = Dead || DwmRegisterThumbnail(hwnd, h, out picture) != 0; if (none) picture = IntPtr.Zero;
             Source = row.Shot;
-            Native.SIZE s; DwmQueryThumbnailSourceSize(picture, out s);
+            Native.SIZE s = new Native.SIZE(); if (!none) DwmQueryThumbnailSourceSize(picture, out s);
             bool usable = !row.Behind && !Native.IsIconic(h) && s.W > 40 && s.H > 60; // a minimized window may have nothing left but its caption
             var old = usable ? null : Shots.Get(row.Shot); // as it was last seen
             double f = usable ? Math.Min(1 / scale, Math.Min(MaxW / s.W, MaxH / s.H)) : 0;
@@ -56,7 +58,7 @@ namespace EdgeDock
             var t = Ui.Text(title, 12.5, Theme.Text, true); t.FontFamily = Theme.Font; t.Height = Head - 4; t.Margin = new Thickness(Pad + 2, 6, Pad, 0); t.Padding = new Thickness(0, 2, 0, 0);
             p.Children.Add(t);
             if (old != null) p.Children.Add(new Image { Source = old, Width = old.PixelWidth / 1.5, Height = old.PixelHeight / 1.5, Margin = new Thickness(0, 4, 0, 0) });
-            if (!usable) { var n = Ui.Text(old != null ? "上次看到的画面" : row.Behind ? "后台标签页，切过去看一次就有画面" : "窗口已最小化，暂时没有画面", 12, Theme.Sub); n.FontFamily = Theme.Font; n.Margin = new Thickness(Pad + 2, 2, Pad, 0); p.Children.Add(n); }
+            if (!usable) { var n = Ui.Text(old != null ? "上次看到的画面" : row.Behind ? "后台标签页，切过去看一次就有画面" : none ? NoPicture : "窗口已最小化，暂时没有画面", 12, Theme.Sub); n.FontFamily = Theme.Font; n.Margin = new Thickness(Pad + 2, 2, Pad, 0); p.Children.Add(n); }
             Content = p;
             int W = (int)Math.Round((w + 2 * Pad) * scale), H = (int)Math.Round((Head + 4 + ph + Pad) * scale);
             int x = Ui.Flip ? Math.Max(area.Left + 4, left - W) : Math.Min(left, area.Right - W - 4), y = Math.Max(area.Top + 6, Math.Min(middle - H / 2, area.Bottom - H - 6)); if (Ui.Over != 0) Beyond(left, middle, W, H, area, out x, out y);

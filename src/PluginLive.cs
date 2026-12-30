@@ -166,12 +166,12 @@ namespace EdgeDock
         }
         static string Shape(Row r)
         {
-            return string.Join("\u0001", r.Key, r.Title, r.Kind, r.Name, r.Glyph, r.Icon, r.Short, r.Button, r.Acts, r.Warn, r.Idle, r.Stay, r.Button ? r.Time : r.Time == null ? "" : "x", r.Until == null, r.From == null, r.Part < 0, r.Min, r.Max, r.Step, r.Unit, r.Of == null ? "" : string.Join("\u0002", r.Of.Select(o => o[0] + "\u0003" + o[1])));
+            return string.Join("\u0001", r.Key, r.Title, r.Kind, r.Name, r.Glyph, r.Icon, r.Short, r.Button, r.Acts, r.Warn, r.Idle, r.Stay, r.Button ? r.Time : r.Time == null ? "" : "x", r.Until == null, r.From == null, r.Part < 0, r.Min, r.Max, r.Step, r.Unit, r.Tint, r.SubTint, r.Of == null ? "" : string.Join("\u0002", r.Of.Select(o => o[0] + "\u0003" + o[1])));
         }
         // The same rows with other values are filled into what is there, so that nothing is drawn anew under the mouse.
         static void Take(Plugin p, List<Row> now)
         {
-            var was = p.Rows; bool same = was.Count == now.Count && PanelWindow.PlaceNow(p) != "list"; for (int i = 0; same && i < now.Count; i++) same = Shape(was[i]) == Shape(now[i]);
+            var was = p.Rows; bool same = was.Count == now.Count; for (int i = 0; same && i < now.Count; i++) same = Shape(was[i]) == Shape(now[i]);
             if (!same) { p.Rows = now; p.Redrawn = DateTime.UtcNow; Tell(); return; }
             for (int i = 0; i < now.Count; i++) { var a = was[i]; var b = now[i]; a.Time = b.Time; a.Part = b.Part; a.Until = b.Until; a.From = b.From; a.Value = b.Value; a.Open = b.Open; a.Set = b.Set; }
             if (Stirred != null) Stirred(p);
@@ -214,11 +214,15 @@ namespace EdgeDock
 
     public partial class PanelWindow
     {
-        readonly List<KeyValuePair<Plugin, Action>> plugMoves = new List<KeyValuePair<Plugin, Action>>(), popMoves = new List<KeyValuePair<Plugin, Action>>();
-        void Stirred(Plugin p) { foreach (var m in plugMoves.Concat(popMoves).Where(x => x.Key == p).ToList()) m.Value(); }
-        Slide plugHeld; bool plugLate;
+        readonly List<KeyValuePair<Plugin, Action>> plugMoves = new List<KeyValuePair<Plugin, Action>>(), popMoves = new List<KeyValuePair<Plugin, Action>>(), listMoves = new List<KeyValuePair<Plugin, Action>>(); // listMoves: in the list of windows
+        void Stirred(Plugin p) { foreach (var m in plugMoves.Concat(popMoves).Concat(listMoves).Where(x => x.Key == p).ToList()) m.Value(); }
+        Slide plugHeld; bool plugLate, listLate;
         // A slider is being pulled: nothing is drawn anew until it is let go.
         bool PlugHeld() { return plugHeld != null && plugHeld.IsMouseCaptured && (plugCards.IsAncestorOf(plugHeld) || dockLayer != null && dockLayer.IsAncestorOf(plugHeld)); }
+
+        bool ListHeld() { return plugHeld != null && plugHeld.IsMouseCaptured && sections.IsAncestorOf(plugHeld); }
+        static Brush Ink(Row r) { return Theme.Ink(r.Tint, Theme.Text); }
+        static Brush SubInk(Row r) { return Theme.Ink(r.SubTint, Theme.Sub); }
 
         static string DialSays(Row r, double v) { return v.ToString("0.######", CultureInfo.InvariantCulture) + (r.Unit == null ? "" : r.Unit == "%" || r.Unit == "°" ? r.Unit : " " + r.Unit); }
         static string PickSays(Row r, object v) { string s = v as string; var o = r.Of.FirstOrDefault(x => x[0] == s); return o == null ? "选择" : o[1]; }
@@ -226,12 +230,12 @@ namespace EdgeDock
         FrameworkElement Dial(Plugin p, Row r, List<KeyValuePair<Plugin, Action>> moves)
         {
             Action<Action> follow = a => { moves.Add(new KeyValuePair<Plugin, Action>(p, a)); if (moves == plugMoves) plugTicks.Add(a); };
-            var name = Ui.Text(r.Title, 12.5, Theme.Text); name.VerticalAlignment = VerticalAlignment.Center; var line = new DockPanel { Background = Brushes.Transparent };
+            var name = Ui.Text(r.Title, 12.5, Ink(r)); name.VerticalAlignment = VerticalAlignment.Center; var line = new DockPanel { Background = Brushes.Transparent };
             if (r.Kind == "number")
             {
-                Func<double, double> part = v => (v - r.Min) / (r.Max - r.Min); double at = Convert.ToDouble(p.Now(r)); var num = Ui.Text(DialSays(r, at), 11.5, Theme.Sub); num.Margin = new Thickness(8, 0, 0, 0); num.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(num, Dock.Right); line.Children.Add(num); line.Children.Add(name);
+                Func<double, double> part = v => (v - r.Min) / (r.Max - r.Min); double at = Convert.ToDouble(p.Now(r)); var num = Ui.Text(DialSays(r, at), 11.5, SubInk(r)); num.Margin = new Thickness(8, 0, 0, 0); num.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(num, Dock.Right); line.Children.Add(num); line.Children.Add(name);
                 var s = new Slide { Value = part(at), Step = Math.Max(0.02, r.Step / (r.Max - r.Min)), Margin = new Thickness(-7, 1, -7, 1) };
-                s.Changed = (v, done) => { double n = Plugins.Snap(r, r.Min + v * (r.Max - r.Min)); s.Set(part(n)); num.Text = DialSays(r, n); plugHeld = s; r.Set(n, done); if (done && plugLate) Dispatcher.BeginInvoke(new Action(DrawPlugins)); };
+                s.Changed = (v, done) => { double n = Plugins.Snap(r, r.Min + v * (r.Max - r.Min)); s.Set(part(n)); num.Text = DialSays(r, n); plugHeld = s; r.Set(n, done); if (done && plugLate) Dispatcher.BeginInvoke(new Action(DrawPlugins)); if (done && listLate) { listLate = false; Dispatcher.BeginInvoke(new Action(Redraw)); } };
                 follow(() => { if (s.IsMouseCaptured) return; double v = Convert.ToDouble(p.Now(r)); s.Set(part(v)); string t = DialSays(r, v); if (num.Text != t) num.Text = t; });
                 var all = new StackPanel(); all.Children.Add(line); all.Children.Add(s); return all;
             }
@@ -250,7 +254,7 @@ namespace EdgeDock
         MenuItem DialItem(Plugin p, Row r)
         {
             if (r.Kind != "choice") { var d = Dial(p, r, popMoves); d.Width = 230; if (r.Kind == "number") d.Margin = new Thickness(0, 3, 0, 2); return new MenuItem { Header = d, StaysOpenOnClick = true }; }
-            var line = new DockPanel { MinWidth = 210 }; var say = Ui.Text(PickSays(r, p.Now(r)), 11.5, Theme.Sub); say.Margin = new Thickness(18, 0, 0, 0); say.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(say, Dock.Right); line.Children.Add(say); line.Children.Add(Ui.Text(r.Title, 12.5, Theme.Text));
+            var line = new DockPanel { MinWidth = 210 }; var say = Ui.Text(PickSays(r, p.Now(r)), 11.5, SubInk(r)); say.Margin = new Thickness(18, 0, 0, 0); say.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(say, Dock.Right); line.Children.Add(say); line.Children.Add(Ui.Text(r.Title, 12.5, Ink(r)));
             var it = new MenuItem { Header = line }; foreach (var x in r.Of) { var o = x; it.Items.Add(Ui.Item(o[1], () => r.Set(o[0], true), o[0] == p.Now(r) as string)); } return it;
         }
     }

@@ -18,6 +18,11 @@ namespace EdgeDock
         // Newest first. Each line is a title and what it means for the user.
         static readonly string[][] Changes =
         {
+            new[] { "v2.12.0",
+                "清空回收站不再收起|确认的窗口出来后，面板会等你点完「是」或「否」。",
+                "Win7 预览|不再只剩灰框黑框：显示上次看到的画面，没有就显示图标。",
+                "插件放进窗口列表|有滑块、开关的插件也能放在列表里，直接在里面调。",
+                "插件文字能上颜色|插件可以给每一行的标题和小字定颜色，比如在线的好友显示绿色。" },
             new[] { "v2.11.1",
                 "拖文件到应用图标|停一下，那个应用的窗口就到前面来，直接放进去。以前边栏一刷新就要重新等，窗口常常不出来。",
                 "松在图标上也行|文件会先复制好，到窗口里按 Ctrl+V 就能发。" },
@@ -365,7 +370,7 @@ namespace EdgeDock
         }
 
         // WeChat lets a group code live for a week; a new version brings a new one.
-        static readonly DateTime GroupUntil = new DateTime(2026, 12, 30);
+        static readonly DateTime GroupUntil = new DateTime(2027, 1, 6);
         readonly HashSet<string> aboutOpen = new HashSet<string>();
 
         // A line that opens to show more below it.

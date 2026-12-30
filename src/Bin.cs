@@ -93,7 +93,12 @@ namespace EdgeDock
         // Windows asks by itself when something is too large for the bin and would be gone for good.
         static void ToBin(string[] files) { var o = new FILEOP { what = 3, from = string.Join("\0", files) + "\0\0", flags = 0x4050 }; int r = SHFileOperation(ref o); if (r != 0 && !o.aborted) Util.Log(new IOException("SHFileOperation " + r)); }
         void OpenBin() { Util.Start("explorer.exe", "shell:RecycleBinFolder"); Leave(); }
-        // Windows asks before it does it.
-        void EmptyBin() { var h = hwnd; Task.Run(() => { SHEmptyRecycleBin(h, null, 0); Dispatcher.BeginInvoke(new Action(() => ReadBin(true))); }); }
+        // Windows asks before it does it. The question belongs to the panel and would go away with it, so the panel stays until it is answered.
+        void EmptyBin() { var h = hwnd; Asking(() => SHEmptyRecycleBin(h, null, 0), () => ReadBin(true)); }
+        void Asking(Action ask, Action then)
+        {
+            held++;
+            Task.Run(() => { try { ask(); } catch (Exception e) { Util.Log(e); } finally { Dispatcher.BeginInvoke(new Action(() => { held--; outSince = null; then(); })); } });
+        }
     }
 }

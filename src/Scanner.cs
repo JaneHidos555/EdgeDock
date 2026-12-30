@@ -26,7 +26,7 @@ namespace EdgeDock
         public string Id;    // the tab or window behind it, only valid while it is open
         public string Home;  // the section it belongs to by itself
         public bool Button, Idle, Acts, Warn; public double Part = -1; public string Short; public DateTime? Until, From; // only rows of plugins, see PluginPlaces
-        public string Kind, Name, Unit; public double Min, Max, Step; public List<string[]> Of; public object Value; public Action<object, bool> Set; // one that can be set, see PluginLive
+        public string Tint, SubTint; /* colours of its own */ public string Kind, Name, Unit; public double Min, Max, Step; public List<string[]> Of; public object Value; public Action<object, bool> Set; // one that can be set, see PluginLive
     }
     public class Section { public string Title, Icon, Glyph, Kind, App; // App: key of the program
         public List<Row> Rows = new List<Row>(); }

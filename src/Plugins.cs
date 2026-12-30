@@ -165,6 +165,7 @@ namespace EdgeDock
                 else if (copy != null) row.Open = () => Copy(row, copy);
                 else if (open != null) { row.Stay = false; row.Open = () => Util.Start(open); }
                 else { row.Idle = true; row.Open = () => { }; }
+                string tint = Tint(r, "color"); row.Tint = Tint(r, "title_color") ?? tint; row.SubTint = Tint(r, "sub_color") ?? tint;
                 Dial(p, row, r); res.Add(row); if (res.Count == MostRows) break;
             }
             return res;
@@ -177,6 +178,7 @@ namespace EdgeDock
             try { var b = new System.Windows.Media.Imaging.BitmapImage(); b.BeginInit(); b.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad; b.DecodePixelWidth = 128; b.StreamSource = new MemoryStream(Convert.FromBase64String(s)); b.EndInit(); b.Freeze(); return b; }
             catch (Exception) { return null; }
         }
+        static string Tint(IDictionary<string, object> r, string k) { string s = Str(r, k, 9); System.Windows.Media.Color c; return s != null && s[0] == '#' && Theme.TryColor(s, out c) ? s : null; }
         // Seconds since 1970.
         static DateTime? When(string s)
         {
