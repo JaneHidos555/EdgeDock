@@ -384,7 +384,7 @@ namespace EdgeDock
         bool still; // put back after everything was built anew
         string FlyKind()
         {
-            if (settingsOpen) return "settings|" + settingsPage;
+            if (settingsOpen) return plugUi != null ? "pluginui|" + plugUi.Id : "settings|" + settingsPage;
             if (stashOpen) return "stash|" + (clipOpen ? -1 : StashStore.Chats.IndexOf(StashStore.Chat));
             if (centerOpen) return "center|" + centerPage; if (launchOpen) return "launch|"; if (notesOpen) return "notes|"; if (skinFor != null) return "skin|";
             return flyItem == null ? null : "fly" + Store.C.Shelf.IndexOf(flyItem) + "|" + (flyDir ?? flyItem.Path);
