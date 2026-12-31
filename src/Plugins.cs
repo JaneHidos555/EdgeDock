@@ -20,6 +20,8 @@ namespace EdgeDock
     public partial class Plugin
     {
         public string Id, Name, Author, Version, About, Run, Glyph, Icon, Dir, Sum, Fault, Tone, Place; public int Every = 60;
+        public string UiAssembly, UiType; // optional embedded view: a .dll inside the plugin folder, and the full name of its type
+        public bool HasUi { get { return UiAssembly != null && UiType != null; } }
         public List<Row> Rows = new List<Row>(); public DateTime Next; public bool Busy, Again; public List<string[]> Wait = new List<string[]>(); public string Last; public List<Want> Wants = new List<Want>();
         public string Sec { get { return "plugin:" + Id; } }
         public bool On { get { string s; return Fault == null && Store.C.Plugins.TryGetValue(Id, out s) && s == Sum; } }
@@ -74,7 +76,16 @@ namespace EdgeDock
                 if (Inside(dir, p.Run) == null) throw new Plain("找不到 run 写的文件"); object stay; p.Stay = d.TryGetValue("stay", out stay) && stay is bool && (bool)stay;
                 int n; if (int.TryParse(Str(d, "refresh"), out n)) p.Every = Math.Max(5, Math.Min(86400, n));
                 p.Glyph = Sign(Str(d, "glyph")) ?? "\uEA86"; p.Icon = Inside(dir, Str(d, "icon"));
-                p.Tone = Str(d, "color", 9); p.Place = Str(d, "place"); p.Wants = Want.Read(d); p.Sum = Sum(dir);
+                p.Tone = Str(d, "color", 9); p.Place = Str(d, "place"); p.Wants = Want.Read(d);
+                object ui; if (d.TryGetValue("ui", out ui) && ui != null)
+                {
+                    var u = ui as IDictionary<string, object>; if (u == null) throw new Plain("ui 要写成 { \"assembly\": \"…\", \"type\": \"…\" }");
+                    string asm = Str(u, "assembly"), kind = Str(u, "type"); if (asm == null || kind == null) throw new Plain("ui 里要写 assembly 和 type");
+                    string dll = Inside(dir, asm);
+                    if (dll == null || !string.Equals(Path.GetExtension(dll), ".dll", StringComparison.OrdinalIgnoreCase)) throw new Plain("ui.assembly 要写插件文件夹里的 .dll");
+                    p.UiAssembly = dll; p.UiType = kind;
+                }
+                p.Sum = Sum(dir);
             }
             catch (Plain e) { p.Fault = e.Message; }
             catch (Exception e) { Util.Log(e); p.Fault = "plugin.json 读不了，看看是不是少了逗号或引号"; }
@@ -350,12 +361,12 @@ namespace EdgeDock
         void StartPlugins()
         {
             try { Plugins.Scan(); Plugins.Freshen(); } catch (Exception e) { Util.Log(e); }
-            Plugins.Fresh += () => { if (IsLoaded) Apply(snap); }; Plugins.Stirred += Stirred;
+            Plugins.Fresh += () => { if (IsLoaded) Apply(snap); }; Plugins.Fresh += PluginsFreshForUi; Plugins.Stirred += Stirred;
         }
 
         bool AllowPlugin(Plugin p)
         {
-            bool yes = false; Held(() => yes = Ui.Sure("打开「" + p.Name + "」？", (p.Author == null ? "" : "作者：" + p.Author + "\n") + Stranger + (p.Stay ? "\n\n它会一直在后台运行，退出 Portside 时一起关掉。" : ""), "打开")); return yes;
+            bool yes = false; Held(() => yes = Ui.Sure("打开「" + p.Name + "」？", (p.Author == null ? "" : "作者：" + p.Author + "\n") + Stranger + (p.HasUi ? "\n\n它带有自己的界面程序，会直接显示在面板里。" : "") + (p.Stay ? "\n\n它会一直在后台运行，退出 Portside 时一起关掉。" : ""), "打开")); return yes;
         }
 
         static string NetFault(Exception e)
