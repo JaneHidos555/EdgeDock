@@ -83,6 +83,9 @@ namespace EdgeDock
         static void Align(IntPtr h, SpaceItem p)
         {
             var r = Spot(p); int style = Native.GetWindowLong(h, -16); bool stiff = (style & 0x50000) == 0; // neither a frame to pull nor a button for the full screen
+#if WIN7
+            if (Native.IsIconic(h)) Native.Unfold(h);
+#endif
             if (Native.IsIconic(h)) { ShowWindowAsync(h, 4); if (!Until(() => !Native.IsIconic(h), 500)) { ShowWindowAsync(h, 9); Until(() => !Native.IsIconic(h), 500); } }
             bool full = p.State == 1 && !stiff;
             if (full && IsZoomed(h) && WF.Screen.FromHandle(h).DeviceName == WF.Screen.FromRectangle(r).DeviceName) return;

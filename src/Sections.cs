@@ -22,7 +22,7 @@ namespace EdgeDock
         class RowDrag { public ViewSec From; public Row Row; }
         class SecDrag { public ViewSec Sec; }
         class Place { public ViewSec Sec; public int Index; } // Index -1: title, int.MaxValue: "more" line or hint
-        class DropSpot { public ViewSec Sec; public int Index; public bool After; public double Line; }
+        class DropSpot { public ViewSec Sec; public int Index; public bool After, Into; public double Line, Tall; }
 
         List<ViewSec> views = new List<ViewSec>();
         readonly Dictionary<string, string> lastKeys = new Dictionary<string, string>();
@@ -35,19 +35,27 @@ namespace EdgeDock
             var c = Store.C;
             var res = new List<ViewSec>();
             var owned = new HashSet<string>(c.Groups.SelectMany(g => g.Items));
-            var found = new Dictionary<string, Row>();
+            var found = new Dictionary<string, Row>(); bool grouped = WinLook == 2, one = grouped && c.OneBlock; var stray = new List<Row>(); ViewSec rest = null; int place = -1;
             foreach (var sec in s.Sections.Concat(Plugins.Sections()))
             {
+                bool plug = sec.Kind != null && sec.Kind.StartsWith("plugin:"), loose = grouped && !plug && sec.Title != Other && (one || c.Loose.Contains(sec.Title));
+                if (plug && place < 0) place = res.Count;
+                var shown = loose && sec.Wins.Count > 0 && !(one && c.OneTabs) ? sec.Wins : sec.Rows;
+                foreach (var r in shown == sec.Rows ? sec.Wins : sec.Rows) if (owned.Contains(r.Key)) { var q = r.Copy(); q.Icon = r.Icon ?? sec.Icon; found[r.Key] = q; }
                 var v = new ViewSec { Id = sec.Kind != null && sec.Kind.StartsWith("plugin:") ? sec.Kind : sec.Title, Title = sec.Title, Icon = sec.Icon, Glyph = sec.Glyph, App = sec.App };
-                foreach (var r in sec.Rows)
+                foreach (var r in shown)
                     if (IsDismissed(r.Key)) continue;
                     else if (owned.Contains(r.Key))
                         { var q = r.Key.StartsWith("plugin:") ? r : r.Copy(); /* those get new values while they are shown */ if (q != r) q.Icon = r.Icon ?? sec.Icon; found[r.Key] = q; }
+                    else if (loose || grouped && !plug && sec.Title != Other && c.LooseRows.Contains(r.Key)) { if (c.Hidden.Contains(sec.Kind)) continue; var q = r.Copy(); q.Icon = r.Icon ?? sec.Icon; q.App = r.App ?? sec.App; stray.Add(q); }
                     else v.Rows.Add(r);
+                if (sec.Title == Other) { if (c.Hidden.Contains(sec.Kind)) v.Rows.Clear(); rest = v; continue; }
                 List<string> order;
                 if (c.Orders.TryGetValue(v.Id, out order)) v.Rows = Sort(v.Rows, r => r.Key, order);
                 if (v.Rows.Count > 0 && !c.Hidden.Contains(sec.Kind)) res.Add(v);
             }
+            if (rest == null) rest = new ViewSec { Id = Other, Title = Other }; if (one) { rest.Title = "窗口"; rest.Rows.InsertRange(0, stray); } else rest.Rows.AddRange(stray);
+            List<string> way; if (c.Orders.TryGetValue(Other, out way)) rest.Rows = Sort(rest.Rows, r => r.Key, way); if (rest.Rows.Count > 0) res.Insert(place < 0 ? res.Count : place, rest);
             foreach (var g in c.Groups)
             {
                 var v = new ViewSec { Id = g.Id, Title = g.Name, Own = g };
@@ -56,6 +64,12 @@ namespace EdgeDock
             }
             return Sort(res, v => v.Id, c.SectionOrder);
         }
+
+        // A group of a program can be given up: its windows then stand among the others, a line for each.
+        const string Other = "其他窗口";
+        static bool CanLoosen(ViewSec v) { return v.Own == null && v.Id != Other && !v.Id.StartsWith("plugin:"); }
+        void Loosen(string id, bool on) { Store.C.Loose.Remove(id); if (on) Store.C.Loose.Add(id); Store.Save(); Glide(Redraw); }
+        void OneBlock(bool on) { Store.C.OneBlock = on; Store.Save(); Glide(Redraw); }
 
         // Listed keys first in their order, everything else behind them as it came.
         static List<T> Sort<T>(List<T> items, Func<T, string> key, List<string> order)
@@ -67,15 +81,15 @@ namespace EdgeDock
         void FollowRenames(Snapshot s)
         {
             var c = Store.C; bool changed = false;
-            var now = new HashSet<string>(s.Sections.SelectMany(x => x.Rows).Select(r => r.Key));
+            var now = new HashSet<string>(s.Sections.SelectMany(x => x.Rows.Concat(x.Wins)).Select(r => r.Key));
             var alive = new HashSet<string>();
-            foreach (var r in s.Sections.SelectMany(x => x.Rows))
+            foreach (var r in s.Sections.SelectMany(x => x.Rows.Concat(x.Wins)))
             {
                 if (r.Id == null) continue;
                 alive.Add(r.Id);
                 string old;
                 if (lastKeys.TryGetValue(r.Id, out old) && old != r.Key && !now.Contains(old))
-                    foreach (var l in c.Groups.Select(g => g.Items).Concat(c.Orders.Values))
+                    foreach (var l in c.Groups.Select(g => g.Items).Concat(c.Orders.Values).Concat(new[] { c.LooseRows }))
                     {
                         int i = l.IndexOf(old);
                         if (i < 0) continue;
@@ -96,7 +110,7 @@ namespace EdgeDock
         static bool CanDrop(RowDrag d, ViewSec to)
         {
             // Into a group of one's own, within the same section, or back to where it came from.
-            return to.Own != null || to == d.From || (d.From.Own != null && to.Id == d.Row.Home);
+            return to.Own != null || to == d.From || ((d.From.Own != null || d.From.Id == Other) && to.Id == d.Row.Home) || to.Id == Other && !d.Row.Key.StartsWith("plugin:") && !d.Row.Key.StartsWith("file:");
         }
 
         void MoveRow(RowDrag d, ViewSec to, int index)
@@ -109,6 +123,8 @@ namespace EdgeDock
             cur.Insert(index, key);
 
             foreach (var g in Store.C.Groups) if (g != to.Own) g.Items.Remove(key);
+            var away = Store.C.LooseRows; away.Remove(key);
+            if (to.Id == Other && d.Row.Home != Other && !Store.C.OneBlock && !Store.C.Loose.Contains(d.Row.Home)) { away.Add(key); if (away.Count > 200) away.RemoveAt(0); }
             if (to.Own != null)
                 to.Own.Items = cur.Concat(to.Own.Items.Except(cur)).ToList(); // things not open now keep their membership
             else
@@ -218,7 +234,7 @@ namespace EdgeDock
             sections.Children.Add(bar);
             if (folded) return;
 
-            int limit = Split || Dialled(sec) ? 999 : Store.C.Rows; // a page of their own has room for all
+            int limit = Split || Dialled(sec) || sec.Id == Other && Store.C.OneBlock ? 999 : Store.C.Rows; // a page of their own has room for all
             bool all = expanded.Contains(sec.Id);
             int shown = all ? sec.Rows.Count : Math.Min(limit, sec.Rows.Count);
             for (int k = 0; k < shown; k++) AddRow(sec, k, k == 0, k == shown - 1 && sec.Rows.Count <= limit);
@@ -358,6 +374,8 @@ namespace EdgeDock
                 var v = x;
                 m.Items.Add(Ui.Item("移到「" + v.Title + "」", () => { MoveRow(d, v, int.MaxValue); Redraw(); }));
             }
+            if (CanLoosen(sec)) m.Items.Add(Ui.Item("移到「" + Other + "」", () => { MoveRow(d, new ViewSec { Id = Other }, 0); Redraw(); }));
+            if (sec.Id == Other && Store.C.LooseRows.Contains(r.Key)) m.Items.Add(Ui.Item("放回「" + r.Home + "」", () => { Store.C.LooseRows.Remove(r.Key); Store.Save(); Redraw(); }));
             if (sec.Own != null) m.Items.Add(Ui.Item("移出分组", () => { sec.Own.Items.Remove(r.Key); Store.Save(); Redraw(); }));
             return m;
         }
@@ -369,6 +387,9 @@ namespace EdgeDock
             {
                 if (sec.Id == "Obsidian" && Store.C.Dismissed.Count > 0) m.Items.Add(Ui.Item("找回移除的笔记", () => { Store.C.Dismissed.Clear(); Store.Save(); Redraw(); }));
                 if (sec.Id.StartsWith("plugin:")) m.Items.Add(Ui.Item("插件设置…", () => { settingsPage = PluginsAt; settingsScroll = 0; plugOpen = sec.Id.Substring(7); ShowSettings(); }));
+                if (CanLoosen(sec)) m.Items.Add(Ui.Item("删除分组（归到「" + Other + "」）", () => Loosen(sec.Id, true)));
+                if (!sec.Id.StartsWith("plugin:")) m.Items.Add(Store.C.OneBlock ? Ui.Item("按软件分组", () => OneBlock(false)) : Ui.Item("不分组，合成一整块", () => OneBlock(true)));
+                if (sec.Id == Other && !Store.C.OneBlock) foreach (var x in Store.C.Loose.ToList()) { string id = x; m.Items.Add(Ui.Item("恢复分组「" + id + "」", () => Loosen(id, false))); }
                 m.Items.Add(Ui.Item("恢复默认顺序", () => { Store.C.Orders.Remove(sec.Id); Store.Save(); Redraw(); }));
                 return m;
             }
@@ -401,6 +422,7 @@ namespace EdgeDock
             {
                 var own = items.Where(f => ((Place)f.Tag).Sec == p.Sec).ToList();
                 double a = top(own[0]), b = top(own.Last()) + own.Last().ActualHeight;
+                if (p.Sec.Id == Other && CanLoosen(((SecDrag)dragItem).Sec) && y > a + 14 && y < b - 3) return new DropSpot { Sec = p.Sec, Into = true, Line = a, Tall = b - a };
                 bool after = y > (a + b) / 2;
                 return new DropSpot { Sec = p.Sec, After = after, Line = after ? b + 3 : a - 6 };
             }
@@ -433,6 +455,7 @@ namespace EdgeDock
             dropLine.Visibility = d == null ? Visibility.Collapsed : Visibility.Visible;
             if (d == null) { e.Effects = DragDropEffects.None; return; }
             var col = Flat ? Column(e.GetPosition(sections).X)[0] : null; double from = col == null ? 0 : col.TranslatePoint(new Point(), sections).X;
+            dropLine.Height = d.Into ? d.Tall + 3 : 3; dropLine.Opacity = d.Into ? 0.16 : 1; dropLine.CornerRadius = new CornerRadius(d.Into ? 13 : 1.5);
             dropLine.Margin = new Thickness(from + 6, Math.Max(0, d.Line), 6 + (col == null ? 0 : Math.Max(0, sections.ActualWidth - from - col.ActualWidth)), 0);
             e.Effects = dragItem is SecDrag || dragItem is RowDrag ? DragDropEffects.Move : DropEffect(e);
         }
@@ -443,6 +466,7 @@ namespace EdgeDock
             var d = Allowed(e);
             if (d == null) return;
             var sec = dragItem as SecDrag; var row = dragItem as RowDrag;
+            if (sec != null && d.Into) { string id = sec.Sec.Id; Dispatcher.BeginInvoke(new Action(() => Loosen(id, true))); return; }
             if (sec != null) MoveSection(sec.Sec, d.Sec, d.After);
             else if (row != null) MoveRow(row, d.Sec, d.Index);
             else

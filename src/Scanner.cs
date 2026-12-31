@@ -26,9 +26,9 @@ namespace EdgeDock
         public string Id;    // the tab or window behind it, only valid while it is open
         public string Home;  // the section it belongs to by itself
         public bool Button, Idle, Acts, Warn; public double Part = -1; public string Short; public DateTime? Until, From; // only rows of plugins, see PluginPlaces
-        public string Tint, SubTint; /* colours of its own */ public string Kind, Name, Unit; public double Min, Max, Step; public List<string[]> Of; public object Value; public Action<object, bool> Set; // one that can be set, see PluginLive
+        public string Tint, SubTint; /* colours of its own */ public string Remind; public DateTime? Wake; /* calls for attention; when the plugin is to run again */ public string Kind, Name, Unit; public double Min, Max, Step; public List<string[]> Of; public object Value; public Action<object, bool> Set; // one that can be set, see PluginLive
     }
-    public class Section { public string Title, Icon, Glyph, Kind, App; // App: key of the program
+    public class Section { public List<Row> Wins = new List<Row>(); /* its windows, for when the group is not wanted */ public string Title, Icon, Glyph, Kind, App; // App: key of the program
         public List<Row> Rows = new List<Row>(); }
     public class RunningApp { public string Key, Name, Exe, Aumid; public List<IntPtr> Windows = new List<IntPtr>(); }
     public class Snapshot
@@ -44,7 +44,7 @@ namespace EdgeDock
             foreach (var c in Sections)
             {
                 s.Append('\n').Append(c.Title);
-                foreach (var r in c.Rows) s.Append('\t').Append(r.Key).Append(r.Id).Append(r.Title).Append(r.Time).Append(r.Active).Append(r.Behind);
+                foreach (var r in c.Rows.Concat(c.Wins)) s.Append('\t').Append(r.Key).Append(r.Id).Append(r.Title).Append(r.Time).Append(r.Active).Append(r.Behind);
             }
             return s.ToString();
         }
@@ -58,7 +58,7 @@ namespace EdgeDock
         class Item { public string Title, Id; public bool Selected; public AutomationElement El; }
 
         public static bool IsBrowser(string exe) { return exe != null && Browsers.Contains(Path.GetFileNameWithoutExtension(exe).ToLowerInvariant()); }
-        static readonly string[] Browsers = { "chrome", "msedge", "brave", "firefox", "vivaldi", "opera" };
+        static readonly string[] Browsers = { "chrome", "msedge", "brave", "firefox", "vivaldi", "opera", "chromium", "arc", "zen", "librewolf", "waterfox", "floorp", "thorium", "360se", "360se6", "360chrome", "360chromex", "qqbrowser", "sogouexplorer", "2345explorer", "lbbrowser", "maxthon", "quark" };
         static readonly Regex TabNoise = new Regex(@" - (高?内存用量|内存使用量|(High )?[Mm]emory usage).*$");
 
         static readonly Regex Unread = new Regex(@"^\(\d+\+?\)\s*");
@@ -100,7 +100,7 @@ namespace EdgeDock
                         {
                             if (Browsers.Contains(w.Proc))
                             {
-                                var now = ReadTabs(w.H); Remember(tabs, w.H, now);
+                                var now = ReadTabs(w.H); if (!now.Any(t => t.Selected) && Array.IndexOf(Browsers, w.Proc) > 5) now.Clear(); /* not what it takes for tabs */ Remember(tabs, w.H, now);
                                 var top = now.FirstOrDefault(t => t.Selected);
                                 if (top != null) Shots.Take(w.H, "t" + w.H + "|" + top.Id, top.Title);
                             }
@@ -157,18 +157,18 @@ namespace EdgeDock
                         }
                 }
                 if (first.Proc == "obsidian") sec.Rows.AddRange(Notes());
-                if (sec.Rows.Count > 0) { s.Sections.Add(sec); continue; }
+                var into = sec.Rows.Count > 0 ? sec.Wins : other.Rows; if (sec.Rows.Count > 0) s.Sections.Add(sec);
                 foreach (var w in g.OrderBy(x => x.H.ToInt64()))
                 {
                     IntPtr h = w.H;
                     string key = w.Proc == "explorer" ? "win:explorer|" + w.Title : "win:" + Util.AppKey(w.Exe, w.Aumid);
-                    other.Rows.Add(new Row { Title = w.Title, Key = key, Id = "w" + h, Window = h, Peek = h, Shot = "w" + h, Ai = w.Proc == "claude" || w.Proc == "chatgpt", Icon = icon, App = Util.AppKey(w.Exe, w.Aumid), Active = h == lastFg, Open = () => Bring(h) });
+                    into.Add(new Row { Title = w.Title, Key = key, Id = "w" + h, Window = h, Peek = h, Shot = "w" + h, Ai = w.Proc == "claude" || w.Proc == "chatgpt", Icon = icon, App = Util.AppKey(w.Exe, w.Aumid), Active = h == lastFg, Open = () => Bring(h) });
                 }
             }
             if (other.Rows.Count > 0) s.Sections.Add(other);
             var used = new HashSet<string>();
             foreach (var sec in s.Sections)
-                foreach (var r in sec.Rows)
+                foreach (var r in sec.Rows.Concat(sec.Wins))
                 {
                     r.Home = sec.Title;
                     string k = r.Key;

@@ -79,6 +79,8 @@ namespace EdgeDock
         {
             string t = await ClipData.GetText(hwnd);
             if (t == null) { FolderNote("剪贴板被占用，再试一次", 1800); return; }
+            if (t.Length == 0 && ClipData.HasFiles) { var c = await ClipData.GetFiles(hwnd); if (c != null && c.Files.Length > 0) t = c.Files[0]; } // a copied file or folder: where it is
+            if (t.Length == 0) { FolderNote(ClipData.HasPicture ? "剪贴板里是图片，不是路径" : "剪贴板里没有文字", 1800); return; }
             if (box != addrInput) return;
             box.SelectedText = Regex.Replace(t, @"[\r\n\t]+", " ").Trim(); box.CaretIndex = box.SelectionStart + box.SelectionLength;
         }

@@ -65,6 +65,9 @@ namespace EdgeDock
             try { var d = new DriveInfo(p.Substring(0, 1)); return d.IsReady && d.DriveType == DriveType.Fixed; } catch (Exception) { return false; }
         }
 
+        internal static string Called(string f) { return Tail.Replace(System.IO.Path.GetFileNameWithoutExtension(f), ""); }
+        public static async Task Anew() { if (busy != null && !busy.IsCompleted) await busy; read = DateTime.MinValue; await Refresh(); }
+
         // True when the list has changed.
         public static Task<bool> Refresh()
         {
@@ -179,6 +182,12 @@ namespace EdgeDock
                     if (Gone(to)) { names.Remove(name); continue; }
                     int sort = SortOf(name, null, f, to); l.Add(new AppEntry { Name = name, File = f, To = to, Sort = sort == 3 ? 0 : sort }); // on the desktop it has been put on purpose
                 }
+            }
+            foreach (string f in Store.C.OwnApps.ToArray()) // dragged in by hand
+            {
+                string ext = System.IO.Path.GetExtension(f).ToLowerInvariant(), name = Called(f); if (!System.IO.File.Exists(f) || !names.Add(name)) continue;
+                string to = ""; try { to = ext == ".url" ? Address(f) : ext == ".lnk" ? Target(shell.NameSpace(System.IO.Path.GetDirectoryName(f)).ParseName(System.IO.Path.GetFileName(f))) : f; } catch (Exception e) { Util.Log(e); }
+                int sort = SortOf(name, null, f, to); l.Add(new AppEntry { Name = name, File = f, To = to, Sort = sort == 1 ? 1 : 0 });
             }
             Pinyin.Fill(l);
             return l.OrderBy(a => char.IsLetter(a.Pinyin.FirstOrDefault()) ? 0 : 1).ThenBy(a => a.Pinyin, StringComparer.OrdinalIgnoreCase).ToList();
@@ -342,6 +351,7 @@ namespace EdgeDock
             b.Width = b.Height = 44; b.Margin = new Thickness(0, 0, 0, 4);
             Ui.Tip(b, "启动台：搜索应用和文件" + (Store.C.AppKey != 0 && AppKeyWorks ? "（" + KeyName(Store.C.AppMods, Store.C.AppKey) + "）" : ""), PlacementMode.Right);
             Ui.Click(b, () => { if (launchOpen) CloseFlyout(); else ShowLauncher(); });
+            TakesApps(b, () => 0); b.DragOver += (s, e) => { if (AppFiles(e).Length > 0) Spring("launcher", () => { if (!launchOpen) ShowLauncher(); }); }; b.DragLeave += (s, e) => Spring(null, null); b.Drop += (s, e) => Spring(null, null);
             return b;
         }
 
@@ -413,7 +423,7 @@ namespace EdgeDock
             card.MouseLeftButtonDown += (s, e) => { e.Handled = true; FocusLauncher(); };
 
             launchBody = new StackPanel { Margin = new Thickness(14, 0, 14, 14) };
-            var all = new DockPanel();
+            var all = new DockPanel { Background = Brushes.Transparent }; TakesApps(all, () => appKind);
             DockPanel.SetDock(head, Dock.Top); DockPanel.SetDock(card, Dock.Top); all.Children.Add(head); all.Children.Add(card);
             launchScroll = Scroll(launchBody, true); launchScroll.ScrollChanged += (s, e) => LoadSeen(e.ExtentHeightChange != 0 || e.ViewportHeightChange != 0); all.Children.Add(launchScroll);
             OpenFlyout(all, opening);
@@ -447,18 +457,20 @@ namespace EdgeDock
                 var b = Ui.Hoverable(Ui.Text(kind.Value + " " + many, 12, n == appKind ? Theme.Text : Theme.Sub, n == appKind), 9, n == appKind ? Theme.Active : null);
                 b.Padding = new Thickness(9, 4, 9, 5); b.Margin = new Thickness(0, 0, 3, 3); b.Tag = n; if (own != null) b.ContextMenu = KindMenu(own);
                 // A program is dropped here to belong here.
-                b.AllowDrop = true; b.DragOver += (s, e) => { bool fits = dragItem is AppEntry && !((AppEntry)dragItem).Disk && ((AppEntry)dragItem).Kind != n; e.Effects = fits ? DragDropEffects.Move : DragDropEffects.None; e.Handled = true; if (fits) b.Background = Theme.Hover; };
+                b.AllowDrop = true; b.DragOver += (s, e) => { if (AppFiles(e).Length > 0) { b.Background = Theme.Hover; return; } bool fits = dragItem is AppEntry && !((AppEntry)dragItem).Disk && ((AppEntry)dragItem).Kind != n; e.Effects = fits ? DragDropEffects.Move : DragDropEffects.None; e.Handled = true; if (fits) b.Background = Theme.Hover; };
+                TakesApps(b, () => n);
                 b.DragLeave += (s, e) => b.Background = n == appKind ? Theme.Active : Brushes.Transparent;
-                b.Drop += (s, e) => { e.Handled = true; var a = dragItem as AppEntry; if (a != null && !a.Disk && a.Kind != n) Dispatcher.BeginInvoke(new Action(() => PutKind(a, n))); };
+                b.Drop += (s, e) => { if (e.Handled) return; e.Handled = true; var a = dragItem as AppEntry; if (a != null && !a.Disk && a.Kind != n) Dispatcher.BeginInvoke(new Action(() => PutKind(a, n))); };
                 Ui.Click(b, () => { if (n == appKind) return; double at = launchScroll.VerticalOffset; appKind = n; FillApps(); launchScroll.ScrollToVerticalOffset(at); });
                 tabs.Children.Add(b);
             }
             var plus = Ui.Button("\uE710", "新建分组", () => NewKind(null), 26, 11); plus.Margin = new Thickness(0, 0, 0, 3); tabs.Children.Add(plus);
+            var chosen = Store.C.AppGroups.FirstOrDefault(g => g.Id == appKind); if (chosen != null) { Border pen = null; pen = Ui.Button("\uE70F", "编辑这个分组", () => Pop(KindMenu(chosen), pen), 26, 11); pen.Margin = new Thickness(1, 0, 0, 3); tabs.Children.Add(pen); }
             body.Children.Add(tabs); var rest = new WrapPanel(); body.Children.Add(Plate(rest));
             if (appKind >= 100 && !Apps.All.Any(a => a.Kind == appKind))
             {
                 var mine = Store.C.AppGroups.First(g => g.Id == appKind); var add = Pill("添加应用…"); Ui.Click(add, () => { Held(() => FillKind(mine)); KeepApps(); }); add.HorizontalAlignment = HorizontalAlignment.Center; add.Margin = new Thickness(0, 12, 0, 18);
-                var empty = new StackPanel { Width = 336 }; Note(empty, "这个分组还是空的"); empty.Children.Add(add); rest.Children.Add(empty); return;
+                var empty = new StackPanel { Width = 336 }; Note(empty, "把快捷方式拖进来，或者点下面挑选"); empty.Children.Add(add); rest.Children.Add(empty); return;
             }
             var list = Apps.All.Where(a => a.Kind == appKind).ToList(); int next = 0; Action more = null;
             more = () =>
@@ -520,7 +532,7 @@ namespace EdgeDock
                 Store.C.Apps.Add(i); Store.Save(); RebuildGrid();
             }));
             if (a.File != null) m.Items.Add(Ui.Item("打开所在位置", () => Reveal(a.File)));
-            m.Items.Add(KindsFor(a));
+            m.Items.Add(KindsFor(a)); if (a.File != null && Store.C.OwnApps.Contains(a.File, StringComparer.OrdinalIgnoreCase)) m.Items.Add(Ui.Item("从启动台移除", () => DropApp(a)));
             b.ContextMenu = m;
             return b;
         }

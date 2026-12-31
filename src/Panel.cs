@@ -53,7 +53,14 @@ namespace EdgeDock
         // vanishes together with its row does not always say goodbye.
         int held;
         readonly List<ContextMenu> menus = new List<ContextMenu>();
-        int hold { get { menus.RemoveAll(m => !m.IsOpen); return held + menus.Count; } }
+        int hold { get { menus.RemoveAll(m => !m.IsOpen); return held + menus.Count + (Asked() ? 1 : 0); } }
+        // A question is open, whoever asks it: one that belongs to the panel switches it off meanwhile, others are in front.
+        bool Asked()
+        {
+            if (hwnd == IntPtr.Zero) return false; if (!Native.IsWindowEnabled(hwnd)) return true;
+            var f = Native.GetForegroundWindow(); uint pid; if (f == IntPtr.Zero || f == hwnd || Native.GetWindowThreadProcessId(f, out pid) == 0 || pid != (uint)System.Diagnostics.Process.GetCurrentProcess().Id) return false;
+            string c = Native.Class(f); return c == "#32770" || c == "OperationStatusWindow";
+        }
         DateTime? outSince;
         Point dragStart; object dragItem; bool dragged;
 
@@ -78,7 +85,7 @@ namespace EdgeDock
             scanner.Start();
             poll = new DispatcherTimer(TimeSpan.FromMilliseconds(40), DispatcherPriority.Normal, (s, e) => Poll(), Dispatcher);
             StartPlugins(); StartSweeper(); Disk.Start(); Disk.Changed += () => Dispatcher.BeginInvoke(new Action(() => { if (settingsOpen && settingsPage == SitesAt) ShowSettings(); else if (launchOpen && findPart && !Disk.Partly) FillApps(); }), DispatcherPriority.Background);
-            mediaTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (s, e) => { if (moving || blending) return; StayOnTop(); RefreshMedia(); Tick(); RefreshTray(); ReadLoad(); if (shown) { Plugins.Owner = hwnd; Plugins.Tick(); } }, Dispatcher);
+            mediaTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (s, e) => { if (moving || blending) return; StayOnTop(); RefreshMedia(); Tick(); RefreshTray(); ReadLoad(); if (shown) { Plugins.Owner = hwnd; Plugins.Tick(); if (plugUiHost != null) plugUiHost.CheckTheme(); } }, Dispatcher);
             Dispatcher.BeginInvoke(new Action(async () => { await System.Threading.Tasks.Task.Delay(900); try { Warm(); } catch (Exception e) { Util.Log(e); } }), DispatcherPriority.ApplicationIdle);
             poll.Stop(); mediaTimer.Stop(); // both run only while the panel is open
             new System.Threading.Thread(WatchEdge) { IsBackground = true, Priority = System.Threading.ThreadPriority.AboveNormal }.Start();
@@ -198,18 +205,26 @@ namespace EdgeDock
         }
 
         // A screen was plugged in or out, or its scaling was changed.
+        // Windows moves things little by little, and says so several times: it is looked at again until it has settled.
+        int screenTurn;
         async void ScreensChanged()
         {
-            edges = Edges();
-            await System.Threading.Tasks.Task.Delay(600); // until Windows has moved everything
-            edges = Edges();
-            if (!shown || moving) return; // the next opening fits itself
-            var wa = area = WF.Screen.FromHandle(hwnd).WorkingArea;
-            scale = ScaleOf(wa);
-            screenBeside = Beside(wa);
-            Screens.Fit(this, hwnd, scale);
-            Height = wa.Height / scale; Seat();
-            Relayout();
+            edges = Edges(); int mine = ++screenTurn; bool first = true;
+            foreach (int ms in new[] { 600, 1400, 3000 })
+            {
+                await System.Threading.Tasks.Task.Delay(ms); for (int n = 0; n < 60 && moving; n++) await System.Threading.Tasks.Task.Delay(50);
+                if (mine != screenTurn) return; edges = Edges();
+                try
+                {
+                    if (shown && !moving) // otherwise the next opening fits itself
+                    {
+                        var wa = WF.Screen.FromHandle(hwnd).WorkingArea; double k = ScaleOf(wa);
+                        if (first || wa != area || k != scale) { first = false; area = wa; scale = k; screenBeside = Beside(wa); Screens.Fit(this, hwnd, k); Height = wa.Height / k; Seat(); Relayout(); } else Seat();
+                    }
+                    ShowAlerts();
+                }
+                catch (Exception e) { Util.Log(e); }
+            }
         }
 
         // What was open beside the panel, and how far down, comes back with it.
@@ -468,7 +483,7 @@ namespace EdgeDock
             if (m == null) return;
             var d = new DockPanel { LastChildFill = true };
             var art = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(8), Background = m.Art == null ? Theme.Hover : new ImageBrush(m.Art) { Stretch = Stretch.UniformToFill } };
-            if (m.Art == null) art.Child = Ui.Glyph("\uE8D6", 16, Theme.Sub);
+            if (m.Art == null && m.Exe != null) { var face = Ui.Img(26); Icons.Shell(face, m.Exe); art.Child = face; } else if (m.Art == null) art.Child = Ui.Glyph("\uE8D6", 16, Theme.Sub);
             bool tight = CardW < 250; double bw = tight ? 28 : 32, bs = tight ? 13 : 15; // no room for a title beside three buttons: they go below it
             var last = Ui.Button("\uF8AC", "上一首", async () => { await media.Previous(); }, bw, bs); var next = Ui.Button("\uF8AD", "下一首", async () => { await media.Next(); }, bw, bs);
             var play = Ui.Button(m.Playing ? "\uF8AE" : "\uF5B0", m.Playing ? "暂停" : "播放", async () => { await media.Toggle(); RefreshMedia(); }, bw, bs);
@@ -549,7 +564,7 @@ namespace EdgeDock
             bool own = !Store.C.Hidden.Contains("apps"); var pins = own ? Store.C.Apps : new List<AppItem>(); var tiles = new List<Tuple<string, Action>>();
             foreach (var x in pins)
             {
-                var a = x; var run = snap.Apps.FirstOrDefault(r => r.Key == a.Key);
+                var a = x; var run = Runs(a, pins);
                 var menu = Menu();
                 string icon = Util.IconOf(a.Exe, a.Aumid);
                 menu.Items.Add(Ui.Item("换图标…", () => DressApp(a.Key, icon, a.Name))); if (TeamsOn) menu.Items.Add(TeamsFor(a));
@@ -561,7 +576,7 @@ namespace EdgeDock
                     else Util.Start(File.Exists(a.Path) ? a.Path : a.Exe);
                 }), menu, a))));
             }
-            foreach (var x in snap.Apps.Where(r => own && !pins.Any(p => p.Key == r.Key)))
+            foreach (var x in own ? Loose(pins) : new List<RunningApp>())
             {
                 var r = x; var menu = Menu();
                 menu.Items.Add(Ui.Item("换图标…", () => DressApp(r.Key, Util.IconOf(r.Exe, r.Aumid), r.Name))); if (TeamsOn) menu.Items.Add(TeamsFor(new AppItem { Name = r.Name, Path = r.Exe, Exe = r.Exe, Aumid = r.Aumid }));
@@ -701,9 +716,9 @@ namespace EdgeDock
 
         void OpenShelf(ShelfItem it)
         {
-            // From a folder somewhere else back to its own first.
-            if (flyItem == it && skinFor == null && !it.IsGroup && flyDir != null && !Around(it.Path, flyDir)) { Go(null); return; }
-            if (it.IsGroup || Directory.Exists(it.Path)) { int open = flyItem == it ? -1 : TabOf(it); if (flyItem == it) CloseFlyout(); else if (open >= 0) { if (open == tab) OpenTab(open); else ShowTab(open); } else { flyDir = null; flyWere.Clear(); flyMax = 120; ShowFlyout(it); } }
+            // Gone from it to a folder somewhere else: that one stays, and its own is opened beside it.
+            bool away = flyItem == it && skinFor == null && !it.IsGroup && flyDir != null && !Around(it.Path, flyDir);
+            if (it.IsGroup || Directory.Exists(it.Path)) { int open = flyItem == it && !away ? -1 : TabOf(it); if (flyItem == it && !away) CloseFlyout(); else if (open >= 0) { if (open == tab) OpenTab(open); else ShowTab(open); } else { RoomFor(); flyDir = null; flyWere.Clear(); flyMax = 120; ShowFlyout(it); } }
             else OpenPath(it.Path);
         }
         void OpenPath(string p)
@@ -789,7 +804,8 @@ namespace EdgeDock
             }
             if (shown && alone && settingsOpen) { HidePanel(); return; } // nothing is left without them
             EndShift(); pageGrip.Visibility = Visibility.Collapsed;
-            flyKind = null; flyItem = skinFor = null; settingsOpen = stashOpen = centerOpen = launchOpen = notesOpen = false; WatchFolder(null); Depart(); if (shown) PlaceNotes(); RebuildRail();
+            flyKind = null; if (plugUi != null) { plugUi = null; plugUiFaultSum = null; plugUiFault = null; } DropPluginUiView();
+            flyItem = skinFor = null; settingsOpen = stashOpen = centerOpen = launchOpen = notesOpen = false; WatchFolder(null); Depart(); if (shown) PlaceNotes(); RebuildRail();
         }
 
         // Folders open in place: where we are below (or above) the folder of the shelf, null at its own.

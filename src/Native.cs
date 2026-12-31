@@ -115,9 +115,39 @@ namespace EdgeDock
         public static string Title(IntPtr h) { var s = new StringBuilder(512); GetWindowText(h, s, 512); return s.ToString(); }
         public static string Class(IntPtr h) { var s = new StringBuilder(256); GetClassName(h, s, 256); return s.ToString(); }
 
+        [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] static extern int Cloak9(IntPtr h, int what, out int v, int size);
+        public static bool IsCloaked(IntPtr h) { int v; return Cloak9(h, 14, out v, 4) == 0 && v != 0; }
+
+#if WIN7
+        [DllImport("user32.dll")] static extern bool RedrawWindow(IntPtr h, IntPtr part, IntPtr region, int how);
+        // Brought back by somebody else, some programs stay an empty grey or black frame there. So the window does it itself, the way its
+        // button in the taskbar would, and is made to draw everything anew.
+        public static void Unfold(IntPtr h)
+        {
+            if (!IsIconic(h) || !PostMessage(h, 0x112, new IntPtr(0xF120), IntPtr.Zero)) return;
+            for (int n = 0; n < 40 && IsIconic(h); n++) System.Threading.Thread.Sleep(10);
+            Repaint(h);
+        }
+        public static async void Repaint(IntPtr h)
+        {
+            foreach (int ms in new[] { 200, 700 })
+            {
+                await System.Threading.Tasks.Task.Delay(ms).ConfigureAwait(false); if (!IsWindow(h) || IsIconic(h) || IsHungAppWindow(h)) return; RECT r;
+                if (!IsZoomed(h) && (GetWindowLong(h, -16) & 0x40000) != 0 && GetWindowRect(h, out r))
+                {
+                    SetWindowPos(h, IntPtr.Zero, 0, 0, r.R - r.L, r.B - r.T + 1, 0x4016); await System.Threading.Tasks.Task.Delay(40).ConfigureAwait(false);
+                    SetWindowPos(h, IntPtr.Zero, 0, 0, r.R - r.L, r.B - r.T, 0x4016);
+                }
+                RedrawWindow(h, IntPtr.Zero, IntPtr.Zero, 0x485);
+            }
+        }
+#endif
         public static void Activate(IntPtr h)
         {
             if (!IsWindow(h)) return;
+#if WIN7
+            Unfold(h);
+#endif
             // The window of a program that runs as administrator may not be shown again directly, but it may be asked to do it itself.
             if (IsIconic(h)) { ShowWindow(h, 9); if (IsIconic(h) && PostMessage(h, 0x112, new IntPtr(0xF120), IntPtr.Zero)) for (int n = 0; n < 30 && IsIconic(h); n++) System.Threading.Thread.Sleep(10); }
             Alerts.Expect(h);

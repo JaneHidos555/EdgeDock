@@ -210,7 +210,13 @@ namespace EdgeDock
             if (Listed) { Choice(g, Isle ? "小岛里的窗口" : "窗口", WinNames, WinLook, i => { WinLook = i; tileApp = null; Store.Save(); Relayout(); });
             var how = Note(WinLook == 0 ? "每个软件占一格。窗口多的合成一格，鼠标停上去就换成它的窗口。" : WinLook == 1 ? "上面一排软件图标，鼠标停在哪个上，下面就显示它的窗口。" : "按软件和你建的分组一组一组往下排，可以拖动排序。");
             how.Margin = new Thickness(9, 0, 9, 9); g.Children.Add(how);
-            if (!Tiled) Stepper(g, "每组显示几条", c.Rows, 1, 20, v => { c.Rows = v; Changed(); }); }
+            if (!Tiled)
+            {
+                Toggle(g, "不分组，合成一整块", c.OneBlock, v => { c.OneBlock = v; Changed(); Redraw(); ShowSettings(); }, c.OneBlock ? null : "也可以右键某个软件的名字，只删掉它那一组。");
+                if (c.OneBlock) Toggle(g, "标签页和对话也一条条列出", c.OneTabs, v => { c.OneTabs = v; Changed(); Redraw(); }, "关着时，一个窗口一行。");
+                else if (c.Loose.Count + c.LooseRows.Count > 0) Link(g, "\uE72C", "恢复删掉的分组", () => { c.Loose.Clear(); c.LooseRows.Clear(); Changed(); Redraw(); ShowSettings(); });
+            }
+            if (!Tiled && !c.OneBlock) Stepper(g, "每组显示几条", c.Rows, 1, 20, v => { c.Rows = v; Changed(); }); }
 
             Heading(p, "预览"); g = Group(p);
             Toggle(g, "悬停窗口时预览", !c.NoPeek, v => { c.NoPeek = !v; Store.Save(); Relayout(); });

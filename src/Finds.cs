@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -72,6 +72,38 @@ namespace EdgeDock
         {
             if (kind == a.Sort) Store.C.AppKinds.Remove(a.Open); else Store.C.AppKinds[a.Open] = kind;
             Store.Save(); KeepApps();
+        }
+        // Shortcuts and programs from the desktop or a folder are let go in the launcher, or on one of its groups.
+        static string[] AppFiles(DragEventArgs e)
+        {
+            var l = e.Data.GetDataPresent(DataFormats.FileDrop) ? e.Data.GetData(DataFormats.FileDrop) as string[] : null;
+            return l == null ? new string[0] : l.Where(f => new[] { ".lnk", ".exe", ".url" }.Contains(Path.GetExtension(f).ToLowerInvariant())).ToArray();
+        }
+        void TakesApps(FrameworkElement on, Func<int> kind)
+        {
+            on.AllowDrop = true;
+            on.DragOver += (s, e) => { if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return; e.Handled = true; e.Effects = AppFiles(e).Length == 0 ? DragDropEffects.None : (e.AllowedEffects & DragDropEffects.Link) != 0 ? DragDropEffects.Link : e.AllowedEffects & DragDropEffects.Copy; };
+            on.Drop += (s, e) => { var l = AppFiles(e); if (l.Length == 0) return; e.Handled = true; e.Effects = DragDropEffects.None; int k = kind(); Dispatcher.BeginInvoke(new Action(() => AddApps(l, k))); };
+        }
+        async void AddApps(string[] files, int kind)
+        {
+            try
+            {
+                await Apps.Refresh();
+                Func<string, AppEntry> known = f =>
+                {
+                    var it = Path.GetExtension(f).ToLowerInvariant() == ".url" ? null : Util.AppFromFile(f); string to = it == null ? null : it.Exe;
+                    return Apps.All.FirstOrDefault(a => SameExe(a.File, f)) ?? Apps.All.FirstOrDefault(a => string.Equals(a.Name, Apps.Called(f), StringComparison.OrdinalIgnoreCase)) ?? (string.IsNullOrEmpty(to) || Named.IsHost(to) || Scanner.IsBrowser(to) ? null : Apps.All.FirstOrDefault(a => a.Sort != 3 && (SameExe(a.To, to) || SameExe(a.File, to))));
+                };
+                var fresh = files.Where(f => known(f) == null).ToList(); if (fresh.Count > 0) { Store.C.OwnApps.AddRange(fresh.Where(f => !Store.C.OwnApps.Contains(f, StringComparer.OrdinalIgnoreCase))); Store.Save(); await Apps.Anew(); }
+                foreach (string f in files) { var a = known(f); if (a == null || a.Kind == kind || kind == 0 && a.Sort == 1) continue; if (kind == a.Sort) Store.C.AppKinds.Remove(a.Open); else Store.C.AppKinds[a.Open] = kind; }
+                Store.Save(); if (shown && launchOpen) { if (kind != appKind && fresh.Count > 0) appKind = kind; KeepApps(); }
+            }
+            catch (Exception e) { Util.Log(e); }
+        }
+        async void DropApp(AppEntry a)
+        {
+            Store.C.OwnApps.RemoveAll(f => SameExe(f, a.File)); Store.C.AppKinds.Remove(a.Open); Store.Save(); try { await Apps.Anew(); } catch (Exception e) { Util.Log(e); } KeepApps();
         }
         void KeepApps() { if (!launchOpen) return; double at = launchScroll.VerticalOffset; FillApps(); launchScroll.ScrollToVerticalOffset(at); }
 

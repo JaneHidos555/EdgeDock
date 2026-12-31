@@ -69,6 +69,8 @@ namespace EdgeDock
         public bool Notes; public int NoteTab, NotePlace = 1, NoteWidth, NoteHeight, NoteHeight2;               // the card with things to do, and which side of it is up
         public List<string> AppOrder = new List<string>();   // programs as the user has put them, those that are closed just now included
         public List<AppGroup> AppGroups = new List<AppGroup>(); // groups of the launcher made by the user
+        public List<string> OwnApps = new List<string>();    // shortcuts and programs that were dragged into the launcher
+        public bool AlertMid;                                // cards at the top and bottom spread from the middle to both sides
         public bool NoFiles, NoInner;                        // the launcher does not look for files, or not inside them
         public int CleanAt, CleanEvery;                      // memory is given back by itself: at so many percent, or every so many minutes
         public int Letters;                                  // 0 by the screen, 1 soft, 2 sharp
@@ -92,6 +94,8 @@ namespace EdgeDock
         public List<OwnGroup> Groups = new List<OwnGroup>();
         public Dictionary<string, List<string>> Orders = new Dictionary<string, List<string>>(); // hand-arranged rows per section
         public List<string> SectionOrder = new List<string>();
+        public bool OneBlock, OneTabs;                       // open windows in one block; with every tab, or a line for each window
+        public List<string> Loose = new List<string>(), LooseRows = new List<string>(); // groups that were deleted, and single tabs put to the other windows
         public Dictionary<string, int> CardAt = new Dictionary<string, int>(); public List<string> CardOrder = new List<string>(); // where the cards around the panel are
         public Dictionary<string, Dictionary<string, string>> PluginSet = new Dictionary<string, Dictionary<string, string>>(); // what was chosen for each plugin; @every and @rows are the ones every plugin has
         public Dictionary<string, string> Plugins = new Dictionary<string, string>(); // switched on, with the sum of the files that were agreed to

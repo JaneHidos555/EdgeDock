@@ -17,7 +17,7 @@ namespace EdgeDock
         static readonly Dictionary<string, string> Known = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             { "wechatappex", "微信" }, { "wechat", "微信" }, { "weixin", "微信" }, { "wechatbrowser", "微信" }, { "wxwork", "企业微信" }, { "wxworkweb", "企业微信" }, { "qq", "QQ" }, { "tim", "TIM" },
-            { "dingtalk", "钉钉" }, { "feishu", "飞书" }, { "cloudmusic", "网易云音乐" }, { "qqmusic", "QQ音乐" }, { "wemeetapp", "腾讯会议" }, { "wps", "WPS Office" }, { "wpp", "WPS 演示" }, { "et", "WPS 表格" }, { "wpscloudsvr", "WPS Office" }, { "explorer", "文件资源管理器" }
+            { "dingtalk", "钉钉" }, { "feishu", "飞书" }, { "cloudmusic", "网易云音乐" }, { "qqmusic", "QQ音乐" }, { "lark", "飞书" }, { "telegram", "Telegram" }, { "discord", "Discord" }, { "slack", "Slack" }, { "ms-teams", "Teams" }, { "aliworkbench", "千牛" }, { "aliim", "阿里旺旺" }, { "kugou", "酷狗音乐" }, { "kwmusic", "酷我音乐" }, { "sodamusic", "汽水音乐" }, { "potplayermini64", "PotPlayer" }, { "potplayermini", "PotPlayer" }, { "baidunetdisk", "百度网盘" }, { "360se", "360安全浏览器" }, { "360se6", "360安全浏览器" }, { "360chrome", "360极速浏览器" }, { "360chromex", "360极速浏览器X" }, { "qqbrowser", "QQ浏览器" }, { "sogouexplorer", "搜狗浏览器" }, { "quark", "夸克" }, { "doubao", "豆包" }, { "wemeetapp", "腾讯会议" }, { "wps", "WPS Office" }, { "wpp", "WPS 演示" }, { "et", "WPS 表格" }, { "wpscloudsvr", "WPS Office" }, { "explorer", "文件资源管理器" }
         };
         // They run something of others, so their own name says nothing.
         static readonly HashSet<string> Hosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "java", "javaw", "python", "pythonw", "node", "electron", "wscript", "cscript", "mshta", "rundll32", "msedgewebview2", "applicationframehost" };

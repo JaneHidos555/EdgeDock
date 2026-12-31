@@ -166,14 +166,15 @@ namespace EdgeDock
         }
         static string Shape(Row r)
         {
-            return string.Join("\u0001", r.Key, r.Title, r.Kind, r.Name, r.Glyph, r.Icon, r.Short, r.Button, r.Acts, r.Warn, r.Idle, r.Stay, r.Button ? r.Time : r.Time == null ? "" : "x", r.Until == null, r.From == null, r.Part < 0, r.Min, r.Max, r.Step, r.Unit, r.Tint, r.SubTint, r.Of == null ? "" : string.Join("\u0002", r.Of.Select(o => o[0] + "\u0003" + o[1])));
+            return string.Join("\u0001", r.Key, r.Title, r.Kind, r.Name, r.Glyph, r.Icon, r.Short, r.Button, r.Acts, r.Remind, r.Warn, r.Idle, r.Stay, r.Button ? r.Time : r.Time == null ? "" : "x", r.Until == null, r.From == null, r.Part < 0, r.Min, r.Max, r.Step, r.Unit, r.Tint, r.SubTint, r.Of == null ? "" : string.Join("\u0002", r.Of.Select(o => o[0] + "\u0003" + o[1])));
         }
         // The same rows with other values are filled into what is there, so that nothing is drawn anew under the mouse.
         static void Take(Plugin p, List<Row> now)
         {
+            Listen(p, now);
             var was = p.Rows; bool same = was.Count == now.Count; for (int i = 0; same && i < now.Count; i++) same = Shape(was[i]) == Shape(now[i]);
             if (!same) { p.Rows = now; p.Redrawn = DateTime.UtcNow; Tell(); return; }
-            for (int i = 0; i < now.Count; i++) { var a = was[i]; var b = now[i]; a.Time = b.Time; a.Part = b.Part; a.Until = b.Until; a.From = b.From; a.Value = b.Value; a.Open = b.Open; a.Set = b.Set; }
+            for (int i = 0; i < now.Count; i++) { var a = was[i]; var b = now[i]; a.Time = b.Time; a.Part = b.Part; a.Until = b.Until; a.Wake = b.Wake; a.Remind = b.Remind; a.From = b.From; a.Value = b.Value; a.Open = b.Open; a.Set = b.Set; }
             if (Stirred != null) Stirred(p);
         }
         // The panel came out or went away.

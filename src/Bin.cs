@@ -86,7 +86,7 @@ namespace EdgeDock
                 b.Background = Brushes.Transparent; if (dragItem is ShelfItem) return; var files = e.Data.GetData(DataFormats.FileDrop) as string[]; if (files == null) return;
                 e.Handled = true; e.Effects = DragDropEffects.None; // done here; whoever gave them has nothing left to do
                 files = files.Where(Exists).ToArray(); if (files.Length == 0) return;
-                Task.Run(() => { ToBin(files); Dispatcher.BeginInvoke(new Action(() => { ReadBin(true); if (flyItem != null && flyShown && !settingsOpen && !stashOpen && skinFor == null) ShowFlyout(flyItem); })); });
+                Asking(() => ToBin(files), () => { ReadBin(true); if (flyItem != null && flyShown && !settingsOpen && !stashOpen && skinFor == null) ShowFlyout(flyItem); });
             };
             if (Lies) Lift(b); int at = Store.C.BinAt; rail.Children.Insert(at < 0 || Store.C.Shelf.Count == 0 ? rail.Children.Count : Math.Min(at, rail.Children.Count), b); ReadBin(true);
         }

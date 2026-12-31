@@ -63,6 +63,7 @@ namespace EdgeDock
                     Answered();
                     now = Tell();
                 }
+                else if (page == "wifi") { was = TellWifi(); await ReadWifi(turn); if (turn != radioTurn) return; now = wifiAsk != null ? was : TellWifi(); } // not while a password is being written
 #endif
                 while (flying != null) await Task.Delay(15);
                 if (centerOpen && centerPage == page && was != now && !bars.Any(b => b.Dragging)) { StayCenter(); ShowCenter(); }
@@ -230,14 +231,13 @@ namespace EdgeDock
             if (list.Children.Count > 0) p.Children.Add(Card(list));
             Links(p, "添加设备", "DevicePairingWizard.exe", "蓝牙和其他设备设置", "ms-settings:bluetooth");
 
-            FrameworkElement sw = null;
-            if (sys.Bluetooth >= 0)
-            {
+            PageBox("蓝牙", sys.Bluetooth < 0 ? null : RadioSwitch(RadioKind.Bluetooth, on, "ms-settings:bluetooth"), p, opening);
+        }
+        FrameworkElement RadioSwitch(RadioKind kind, bool on, string page)
+        {
                 var knob = new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(7), Background = on ? Brushes.White : Theme.Sub, HorizontalAlignment = on ? HorizontalAlignment.Right : HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(3, 0, 2, 0) };
-                sw = new Border { Width = 40, Height = 20, CornerRadius = new CornerRadius(10), Background = on ? Theme.Accent : Theme.Well, BorderBrush = on ? Theme.Accent : Theme.Track, BorderThickness = new Thickness(1), Child = knob, Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
-                Ui.Click(sw, () => SwitchRadio(RadioKind.Bluetooth, !on, "ms-settings:bluetooth"));
-            }
-            PageBox("蓝牙", sw, p, opening);
+                var sw = new Border { Width = 40, Height = 20, CornerRadius = new CornerRadius(10), Background = on ? Theme.Accent : Theme.Well, BorderBrush = on ? Theme.Accent : Theme.Track, BorderThickness = new Thickness(1), Child = knob, Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+                Ui.Click(sw, () => SwitchRadio(kind, !on, page)); return sw;
         }
 
         FrameworkElement PairedRow(Paired d)

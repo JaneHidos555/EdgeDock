@@ -151,6 +151,7 @@ namespace EdgeDock
             if (centerPage == "space") { SpacePage(opening); return; }
 #if !WIN7
             if (centerPage == "blue") { BluePage(opening); return; }
+            if (centerPage == "wifi") { WifiPage(opening); return; }
 #endif
             var s = sys;
             var p = new StackPanel { Margin = new Thickness(14, 0, 14, 14) };
@@ -171,7 +172,7 @@ namespace EdgeDock
 
             // The round symbols switch, the names open the matching page of Windows.
             var nets = new Grid(); nets.RowDefinitions.Add(new RowDefinition()); nets.RowDefinitions.Add(new RowDefinition());
-            var wifi = RadioRow("\uE701", "Wi-Fi", s.Wifi, s.Network ?? "未连接", RadioKind.WiFi, "ms-availablenetworks:");
+            var wifi = RadioRow("\uE701", "Wi-Fi", s.Wifi, s.Network ?? "未连接", RadioKind.WiFi, "ms-settings:network-wifi", () => { wifiAsk = wifiSay = wifiFor = null; wifiKey = ""; wifiAll = false; OpenPage("wifi"); });
             var blue = RadioRow("\uE702", "蓝牙", s.Bluetooth, "已打开", RadioKind.Bluetooth, "ms-settings:bluetooth", () => OpenPage("blue"));
             Grid.SetRow(blue, 1); nets.Children.Add(wifi); nets.Children.Add(blue);
             Cell(g, new Border { Background = Theme.Card, BorderBrush = Theme.Stroke, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Child = nets }, 0, 0, 2);

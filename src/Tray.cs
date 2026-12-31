@@ -45,6 +45,7 @@ namespace EdgeDock
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr RemoveProp(IntPtr h, string n);
         [DllImport("user32.dll")] static extern bool ChangeWindowMessageFilterEx(IntPtr h, int m, int a, IntPtr s);
         [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(uint pid);
+        [DllImport("user32.dll")] static extern bool InSendMessage();
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string n);
 
         const string Cls = "Shell_TrayWnd", Band = "TaskbandHWND";
@@ -127,9 +128,14 @@ namespace EdgeDock
                 Everybody(RegisterWindowMessage("TaskbarCreated"));
                 since = DateTime.UtcNow; compared = 0; if (quick != null) quick.Interval = 30; // they all answer now, and must find this window first
             }
-            else if (FindWindowEx(IntPtr.Zero, IntPtr.Zero, Cls, null) != window) Front();
+            else if (InUse(real)) { if (!aside) { aside = true; Native.SetWindowPos(window, new IntPtr(1), 0, 0, 0, 0, 0x13); } if (quick != null) quick.Interval = 100; return; }
+            else if (aside || FindWindowEx(IntPtr.Zero, IntPtr.Zero, Cls, null) != window)
+            {
+                // Back again, and what was announced meanwhile is looked for soon.
+                Front(); if (aside) { aside = false; looked = true; var soon = DateTime.UtcNow.AddSeconds(listed ? -3 : -11); if (comparedAt > soon) comparedAt = soon; }
+            }
             double age = (DateTime.UtcNow - since).TotalSeconds;
-            if (age > 5 && quick != null && quick.Interval != 250) quick.Interval = 250;
+            int pace = Native.IsWindowVisible(real) ? 100 : 250; if (age > 5 && quick != null && quick.Interval != pace) quick.Interval = pace; // the taskbar can be seen: the mouse may be on it any moment
             // While somebody is looking at the icons, those of programs started meanwhile are there within seconds.
             bool seen = compared > 1 && looked && (DateTime.UtcNow - comparedAt).TotalSeconds > (listed ? 4 : 12);
             if (seen || (compared < 2 ? age > (compared == 0 ? 3 : 9) : (DateTime.UtcNow - comparedAt).TotalSeconds > 60))
@@ -140,6 +146,19 @@ namespace EdgeDock
             IntPtr band = GetProp(real, Band);
             if (GetProp(window, Band) != band) SetProp(window, Band, band);
         }
+        // While somebody uses the taskbar itself this window steps behind it. Explorer, and programs that change the taskbar, then talk to
+        // the real one directly and never wait for this program.
+        static bool aside;
+        static readonly string[] Overflow = { "TopLevelWindowForOverflowXamlIsland", "NotifyIconOverflowWindow" };
+        static bool InUse(IntPtr real)
+        {
+            Native.POINT c; Native.GetCursorPos(out c); Func<IntPtr, bool> on = h => { Native.RECT r; return Native.IsWindowVisible(h) && Native.GetWindowRect(h, out r) && c.X >= r.L - 4 && c.X < r.R + 4 && c.Y >= r.T - 4 && c.Y < r.B + 4; };
+            if (on(real)) return true; if (Native.IsWindowVisible(real) && Native.GetForegroundWindow() == real) return true;
+            for (IntPtr h = IntPtr.Zero; (h = FindWindowEx(IntPtr.Zero, h, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero; ) if (on(h)) return true;
+            foreach (string n in Overflow) for (IntPtr h = IntPtr.Zero; (h = FindWindowEx(IntPtr.Zero, h, n, null)) != IntPtr.Zero; ) if (Native.IsWindowVisible(h) && !Native.IsCloaked(h)) return true;
+            return false;
+        }
+
         // ---------- what was missed ----------
 
         // An icon announced in the moment Explorer's window was in front again went past this one. Windows 11 keeps a list of all
@@ -291,7 +310,10 @@ namespace EdgeDock
                 }
                 catch (Exception e) { Util.Log(e); }
             IntPtr r = IntPtr.Zero, real = Explorer();
-            if (real != IntPtr.Zero) SendMessageTimeout(real, m, w, l, 2, 3000, out r);
+            if (real == IntPtr.Zero) return ours ? new IntPtr(1) : r;
+            // Only as long as somebody waits for the answer, and never for long: the one who asks may be Explorer itself.
+            if (m != WM_COPYDATA && !InSendMessage()) SendNotifyMessage(real, m, w, l);
+            else SendMessageTimeout(real, m, w, l, 2, m == WM_COPYDATA ? 1000 : 300, out r);
             // Explorer refuses icons it already has, but for the program this must look like success.
             return ours ? new IntPtr(1) : r;
         }
@@ -524,7 +546,7 @@ namespace EdgeDock
         DateTime trayTwice;
 
         // With these a click on the icon goes straight to what is new.
-        static readonly string[] Talkers = { "weixin", "wechat", "wxwork", "qq", "tim", "dingtalk", "feishu", "lark", "telegram" };
+        static readonly string[] Talkers = { "weixin", "wechat", "wxwork", "qq", "tim", "dingtalk", "feishu", "lark", "telegram", "aliworkbench", "aliim", "discord", "slack", "teams", "ms-teams", "whatsapp", "line", "skype", "kook", "welink" };
         static bool Talks(string exe) { return exe != null && Talkers.Contains(Path.GetFileNameWithoutExtension(exe).ToLowerInvariant()); }
 
         // A click has to do something. When the program stays as it was, it is brought by other means.

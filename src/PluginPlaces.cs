@@ -62,7 +62,7 @@ namespace EdgeDock
         }
         ContextMenu PlugMenu(Plugin p)
         {
-            var m = Menu(); m.Items.Add(Ui.Item("插件设置…", () => OpenPlugin(p)));
+            var m = Menu(); if (p.HasUi) m.Items.Add(Ui.Item("打开界面", () => OpenPluginUi(p))); m.Items.Add(Ui.Item("插件设置…", () => OpenPlugin(p)));
             var to = new MenuItem { Header = "放在" }; string now = PlaceWanted(p); for (int k = 0; k < PlugSpots.Length; k++) { int i = k; if (Fits(p, PlugSpots[i])) to.Items.Add(Ui.Item(PlaceNames[i], () => p.Set("@place", PlugSpots[i]), PlugSpots[i] == now)); } m.Items.Add(to); if (PlaceNow(p) == "dock") { var dm = DockMenu(p); if (dm != null) m.Items.Add(dm); }
             m.Items.Add(Ui.Item("关掉这个插件", () => { Plugins.Switch(p, false); if (settingsOpen) ShowSettings(); })); return m;
         }
@@ -102,6 +102,7 @@ namespace EdgeDock
 
             var head = new DockPanel { LastChildFill = true, Background = Brushes.Transparent }; var face = PlugFace(p, 40); face.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(face, Dock.Left); head.Children.Add(face);
             var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center }; DockPanel.SetDock(row, Dock.Right); head.Children.Add(row);
+            if (p.HasUi) row.Children.Add(Ui.Button("\uE8A7", "打开界面", () => OpenPluginUi(p), bw, bs));
             if (low && dials.Count > 0) { Border b = null; b = Ui.Button("\uE9E9", "调节", () => PlugRows(p, b), bw, bs); row.Children.Add(b); }
             foreach (var x in keys.Take(low && dials.Count > 0 ? 2 : 3)) { var r = x; row.Children.Add(Ui.Button(r.Glyph, r.Time == null ? r.Title : r.Title + " · " + r.Time, () => UsePlug(r), bw, bs)); }
             var t = new StackPanel { Margin = new Thickness(10, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center }; t.Children.Add(Ui.Text(name ?? p.Name, 13, first != null ? Ink(first) : Theme.Text, true));

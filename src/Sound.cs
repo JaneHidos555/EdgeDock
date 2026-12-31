@@ -153,6 +153,23 @@ namespace EdgeDock
             Marshal.ReleaseComObject(l);
         }
 
+        // The programs that can be heard just now. One that is muted counts as long as its sound runs.
+        [ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IMeter { void GetPeakValue(out float v); }
+        public static HashSet<string> Heard()
+        {
+            var r = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            With(e =>
+            {
+                foreach (var d in All(e, 0, 1)) Each(d, (key, exe, system, title, pid, v) =>
+                {
+                    if (system) return; int state; ((ISession)v).GetState(out state); if (state != 1) return; float peak, loud; bool mute; ((IMeter)v).GetPeakValue(out peak); v.GetMasterVolume(out loud); v.GetMute(out mute);
+                    if (peak > 0.00001f || mute || loud == 0) r.Add(Path.GetFileNameWithoutExtension(exe));
+                });
+            });
+            return r;
+        }
+
         static string PathOf(uint pid)
         {
             IntPtr h = OpenProcess(0x1000, false, pid); if (h == IntPtr.Zero) return null;

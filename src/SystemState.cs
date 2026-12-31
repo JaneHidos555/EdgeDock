@@ -31,13 +31,20 @@ namespace EdgeDock
         // Asking Windows about radios and devices takes a while even to begin with, so none of it runs on the thread that draws.
         public static Task<SystemState> Read() { return Task.Run(() => ReadAll()); }
 #if !WIN7
-        public static Task<int> ReadBluetooth()
+        public static Task<int> ReadBluetooth() { return ReadRadio(RadioKind.Bluetooth); }
+        public static Task<int> ReadRadio(RadioKind kind)
         {
             return Task.Run(async () =>
             {
-                foreach (var r in await Media.Wait(Radio.GetRadiosAsync())) if (r.Kind == RadioKind.Bluetooth) return r.State == RadioState.On ? 1 : 0;
+                foreach (var r in await Media.Wait(Radio.GetRadiosAsync())) if (r.Kind == kind) return r.State == RadioState.On ? 1 : 0;
                 return -1;
             });
+        }
+#endif
+#if !WIN7
+        public static string NetworkName()
+        {
+            string n = null; Guard(() => { foreach (var c in NetworkInformation.GetConnectionProfiles()) if (c.IsWlanConnectionProfile && c.GetNetworkConnectivityLevel() != NetworkConnectivityLevel.None) { n = c.ProfileName; break; } }); return n;
         }
 #endif
         static async Task<SystemState> ReadAll()
@@ -56,11 +63,7 @@ namespace EdgeDock
                     s.Levels = string.Join(",", s.Displays.Select(d => d.Id + "=" + d.Brightness));
                 });
 #if !WIN7
-                Guard(() =>
-                {
-                    foreach (var c in NetworkInformation.GetConnectionProfiles())
-                        if (c.IsWlanConnectionProfile && c.GetNetworkConnectivityLevel() != NetworkConnectivityLevel.None) { s.Network = c.ProfileName; break; }
-                });
+                s.Network = NetworkName();
 #endif
             });
 #if !WIN7

@@ -111,7 +111,7 @@ namespace EdgeDock
                 {
                     var sw = Knob(it.On); sw.Cursor = Cursors.Hand; sw.Tag = "plugin-switch"; sw.VerticalAlignment = VerticalAlignment.Center; Ui.Click(sw, () => { bool on = !it.On; if (on && !AllowPlugin(it)) return; Plugins.Switch(it, on); ShowSettings(); }); foot.Children.Add(sw);
                     var set = Ui.Button("\uE9E9", open ? "收起设置" : "这个插件的设置", () => { plugOpen = open ? null : it.Id; ShowSettings(); }, 28, 13); set.Tag = "plugin-gear"; set.Margin = new Thickness(3, 0, 0, 0); if (open) set.Background = Theme.Active; foot.Children.Add(set);
-                    var state = offer != null ? Pill("更新", () => TakePlugin(() => Plugins.Fetch(offer), offer.Id, offer.Inside)) : Pill("已安装", null); DockPanel.SetDock(state, Dock.Right); foot.Children.Add(state);
+                    var state = offer != null ? Pill("更新", () => TakePlugin(() => Plugins.Fetch(offer), offer.Id, offer.Inside)) : it.HasUi && it.On ? Pill("打开界面", () => OpenPluginUi(it)) : Pill("已安装", null); DockPanel.SetDock(state, Dock.Right); foot.Children.Add(state);
                 }
                 add(PluginCard(CardFace(it.Icon, it.Fault != null ? "\uE7BA" : it.Glyph, tone, it.On), tone, it.Name, it.Author, it.Version, it.Fault != null ? "用不了：" + it.Fault : it.Changed ? "文件有变化，要重新打开才会运行。" : it.About, foot, open));
                 if (open) wide = it;

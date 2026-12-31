@@ -98,6 +98,7 @@ namespace EdgeDock
             }));
         }
 
+        // Null when the clipboard could not be read, empty when there is no text in it.
         public static Task<string> GetText(IntPtr owner)
         {
             return Task.Run(() =>
@@ -106,7 +107,7 @@ namespace EdgeDock
                 try
                 {
                     IntPtr h = GetClipboardData(Text), p = h == IntPtr.Zero ? h : GlobalLock(h);
-                    if (p == IntPtr.Zero) return null;
+                    if (p == IntPtr.Zero) return ""; // there is something else in it
                     try { return Marshal.PtrToStringUni(p); } finally { GlobalUnlock(h); }
                 }
                 finally { CloseClipboard(); }

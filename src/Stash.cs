@@ -215,8 +215,8 @@ namespace EdgeDock
                 if (s == null) return null;
                 s = new FormatConvertedBitmap(s, PixelFormats.Bgr32, null, 0); // screenshots often carry an empty alpha channel
             }
-            if (s.CanFreeze) s.Freeze();
-            return s;
+            if (!(s is CachedBitmap)) s = new CachedBitmap(s, BitmapCreateOptions.None, BitmapCacheOption.OnLoad); // one that still hangs on its decoder belongs to this thread, and is written by another
+            s.Freeze(); return s;
         }
 
         async void PasteToStash()
@@ -705,7 +705,7 @@ namespace EdgeDock
         {
             string t = await ClipData.GetText(hwnd);
             if (t == null) { Toast("剪贴板被别的程序占着，稍后再试"); return; }
-            if (box != stashInput) return;
+            if (t.Length == 0 || box != stashInput) return;
             box.SelectedText = t; box.CaretIndex = box.SelectionStart + box.SelectionLength; box.ScrollToLine(box.GetLineIndexFromCharacterIndex(box.CaretIndex));
         }
         async void TypeCopy(TextBox box, bool cut)
@@ -718,7 +718,7 @@ namespace EdgeDock
         // Windows hands the keyboard over with a delay, above all right after the panel came out. Asking once is
         // sometimes too early and the click seems to do nothing, so ask again until the caret is really there.
         void FocusInput() { var box = stashInput; FocusBox(box, () => stashOpen && box == stashInput); }
-        async void FocusBox(TextBox box, Func<bool> there)
+        async void FocusBox(Control box, Func<bool> there)
         {
             bool front = false; wrote = DateTime.UtcNow;
             KeepFocusOut(false);
@@ -732,7 +732,7 @@ namespace EdgeDock
                 if (front && !now) return; // the user has gone elsewhere
                 front |= now;
                 if (!now) { Native.Activate(hwnd); continue; }
-                if (!box.IsKeyboardFocused) { Keyboard.Focus(box); if (box.IsKeyboardFocused && (box == addrInput || !box.IsMouseOver)) { if (box == addrInput) box.SelectAll(); else box.CaretIndex = box.Text.Length; } continue; }
+                if (!box.IsKeyboardFocused) { Keyboard.Focus(box); if (box.IsKeyboardFocused && (box == addrInput || !box.IsMouseOver)) { var t = box as TextBox; if (t == null) ((PasswordBox)box).SelectAll(); else if (box == addrInput) t.SelectAll(); else t.CaretIndex = t.Text.Length; } continue; }
                 if (n > 1) return;
             }
         }
@@ -748,6 +748,9 @@ namespace EdgeDock
         bool Typing()
         {
             if (Keyboard.FocusedElement is NoteInput) return NoteTyping;
+#if !WIN7
+            if (WifiTyping) return Native.GetForegroundWindow() == hwnd && (DateTime.UtcNow - wrote).TotalSeconds < (wifiKey.Length > 0 ? 60 : 15);
+#endif
             if (Addressing) return Native.GetForegroundWindow() == hwnd && (DateTime.UtcNow - wrote).TotalSeconds < (addrText.Length > 0 && !(flyItem != null && Same(addrText, flyDir ?? flyItem.Path ?? "")) ? 30 : 5);
             if (launchOpen) return launchInput.IsKeyboardFocused && Native.GetForegroundWindow() == hwnd && (query.Length > 0 || (DateTime.UtcNow - wrote).TotalSeconds < 10);
             return stashOpen && stashInput != null && stashInput.IsKeyboardFocused && Native.GetForegroundWindow() == hwnd && (draft.Length > 0 || (DateTime.UtcNow - wrote).TotalSeconds < 5);

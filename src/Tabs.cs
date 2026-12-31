@@ -13,7 +13,7 @@ namespace EdgeDock
     // Several folders open at once, one shown. Every tab remembers how far down it was and how much of the folder was listed.
     public partial class PanelWindow
     {
-        class FolderTab { public ShelfItem Item; public string Dir; public double At; public int Max = 120; } // Dir null: the item's own folder, or the group itself
+        class FolderTab { public ShelfItem Item; public string Dir; public double At; public int Max = 120; public bool Kept; } // Dir null: the item's own folder, or the group itself
         const double TabH = 24, TabMin = 62, TabMax = 112;
         List<FolderTab> tabs; int tab; double tabsAt; Border tabHost;
 
@@ -39,7 +39,7 @@ namespace EdgeDock
                 var t = g != null ? new FolderTab { Item = g } : s.StartsWith("group:") ? null : TabFor(s);
                 if (t != null) tabs.Add(t);
             }
-            tab = Math.Max(0, Math.Min(Store.C.FolderTab, tabs.Count - 1));
+            tab = Math.Max(0, Math.Min(Store.C.FolderTab, tabs.Count - 1)); if (tabs.Count > 1) foreach (var t in tabs) t.Kept = true;
         }
         void SaveTabs()
         {
@@ -65,6 +65,14 @@ namespace EdgeDock
             return n >= 0 || it.IsGroup ? n : tabs.FindIndex(t => t.Dir != null && Around(it.Path, t.Dir));
         }
 
+        // Something on the shelf is about to be opened. A tab the user has made, or gone somewhere with, is not taken for it: it gets one of
+        // its own, and only that one is used again for the next.
+        void RoomFor()
+        {
+            LoadTabs(); if (tabs.Count == 0 || tab >= tabs.Count || tabs[tab].Item == null || !tabs[tab].Kept && tabs[tab].Dir == null) return; KeepTab();
+            int free = tabs.FindIndex(t => !t.Kept && t.Dir == null); if (free < 0) tabs.Insert(free = tab + 1, new FolderTab()); tab = free; flyScroll = null;
+        }
+
         void ShowTab(int n) { if (n < 0 || n >= tabs.Count || n == tab && FolderOpen) return; KeepTab(); OpenTab(n); }
         void OpenTab(int n)
         {
@@ -81,7 +89,7 @@ namespace EdgeDock
         }
         void Forget(int n)
         {
-            bool front = n == tab; tabs.RemoveAt(n); if (n < tab) tab--;
+            bool front = n == tab; tabs.RemoveAt(n); if (n < tab) tab--; if (tabs.Count == 1) tabs[0].Kept = false;
             if (tabs.Count == 0) { tab = 0; SaveTabs(); CloseFlyout(); return; }
             tab = Math.Min(tab, tabs.Count - 1);
             if (front) OpenTab(tab); else { SaveTabs(); PaintTabs(); }
@@ -90,12 +98,12 @@ namespace EdgeDock
         void NewTab(FolderTab t, bool front)
         {
             if (t == null) return;
-            LoadTabs(); KeepTab(); int at = Math.Min(tab + 1, tabs.Count); tabs.Insert(at, t);
+            LoadTabs(); KeepTab(); int at = Math.Min(tab + 1, tabs.Count); tabs.Insert(at, t); foreach (var x in tabs) x.Kept = true;
             if (front) OpenTab(at); else { SaveTabs(); PaintTabs(); }
         }
         void OpenBeside(string dir, bool front) { NewTab(TabFor(dir), front); }
         void SameTab() { NewTab(new FolderTab { Item = flyItem, Dir = flyDir }, true); }
-        void OtherTabs(int n) { var t = tabs[n]; KeepTab(); bool front = n == tab; tabs.RemoveAll(x => x != t); tab = 0; if (front) { SaveTabs(); PaintTabs(); } else OpenTab(0); }
+        void OtherTabs(int n) { var t = tabs[n]; KeepTab(); bool front = n == tab; tabs.RemoveAll(x => x != t); t.Kept = false; tab = 0; if (front) { SaveTabs(); PaintTabs(); } else OpenTab(0); }
 
         bool TabKeys(Key key, ModifierKeys mod)
         {
