@@ -121,7 +121,7 @@ namespace EdgeDock
         // At the start, and when it was chosen in the settings.
         public void StartLight()
         {
-            if (!Lean) return; var c = Store.C;
+            if (!Lean) { ShowAlerts(); return; } var c = Store.C;
             if (c.LightTeam == null)
             {
                 // To begin with: what the user has put together already, otherwise the programs of the panel.

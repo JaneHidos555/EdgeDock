@@ -398,7 +398,7 @@ namespace EdgeDock
 
         void TeamsPage(Panel p)
         {
-            var g = Group(p); Block(g, "使用应用编组", "teams"); if (!TeamsOn) return;
+            DialPage(p); Heading(p, "应用编组"); var g = Group(p); Block(g, "使用应用编组", "teams"); if (!TeamsOn) return;
             Heading(p, "呼出和切换"); g = Group(p); TeamKeys(g);
             TeamList(p, "我的编组");
         }
@@ -429,7 +429,7 @@ namespace EdgeDock
                 int was = c.TeamCall; c.TeamCall = ways[i]; if (c.TeamCall == 3 && c.TeamKey == 0) { AskHotkey(4); if (c.TeamKey == 0) c.TeamCall = was; }
                 Store.Save(); SetHotkey(); ShowSettings();
             });
-            if (c.TeamCall != 2) Choice(g, "呼出时的样子", new[] { "磨砂", "液态玻璃" }, c.TeamLook == 1 ? 1 : 0, i => { c.TeamLook = i; Store.Save(); });
+            if (c.TeamCall != 2) Choice(g, "呼出时的样子", new[] { "磨砂", "液态玻璃" }, c.TeamLook == 1 ? 1 : 0, i => { c.TeamLook = i; Store.Save(); ShowSettings(); });
             if (c.TeamCall == 3) line("自定义的按键", 4, c.TeamMods, c.TeamKey, TeamKeyWorks);
             Toggle(g, "窗口旁边的吸附小图标条", !c.NoStrip, v => { c.NoStrip = !v; Store.Save(); if (v && lastTeam != null) ShowStrip(lastTeam); else StripChanged(); ShowSettings(); }, "从编组打开软件后，贴在窗口旁边，点图标就切换。");
             line("编组里切到下一个", 2, c.NextMods, c.NextKey, NextKeyWorks || !any); line("编组里切到上一个", 3, c.PrevMods, c.PrevKey, PrevKeyWorks || !any);

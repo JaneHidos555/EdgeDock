@@ -81,8 +81,10 @@ namespace EdgeDock
         public List<Team> Teams = new List<Team>();          // programs whose windows are leafed through like tabs
         public int TeamCall, TeamMods, TeamKey;              // what shows them beside the mouse: 0 Alt twice, 1 Ctrl twice, 2 nothing, 3 the key set here
         public bool StripFree, StripRight; public double StripX, StripY, StripMore; // carried away from its usual place: from which side of the window, how far, how far down its height, and beyond that
+        public List<DialItem> Dial; public bool NoDialMouse; public int DialShape, DialLook; /* disc or petals; frosted, plain, liquid glass */ public int DialMods, DialKey; // the round menu, null: not used yet; Alt and the left button do not call it up; its own keys
         public bool Light; public Team LightTeam;            // only a strip of icons instead of the panel
         public double LightX = -1, LightY; public string LightScreen; // where it stands: 0 one side of the screen, 1 the other; below 0: the usual place
+        public int CapMode, CapSize = 1, CapZoom, CapLook, CapPlain = 97, CapMist = 70, CapMilk; /* per cent, 0: from the older CapSize; plain, frosted, liquid glass; how solid each is */ public bool CapSong = true; public double CapX = -1, CapY = 0.5; public string CapScreen; // the capsule: 0 with the taskbar hidden, 1 on, 2 off; where it was put
         public int TeamLook;                                 // the shapes beside the mouse: 0 frosted, 1 clear liquid glass
         public bool NoStrip;                                 // no icons beside the window of a team
         public int NextMods = 3, NextKey = 0x27, PrevMods = 3, PrevKey = 0x25; // Ctrl + Alt + right and left

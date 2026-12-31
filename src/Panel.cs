@@ -138,12 +138,19 @@ namespace EdgeDock
 
         bool wasIn; static readonly int[] IsleWaits = { 1000, 350, 2500 }; // wasIn: the mouse has been on it since something was opened
         bool visited; // after a short touch the mouse may already be elsewhere: leave time to come back
+        int lure = 4000; Native.POINT? downAt; // how long it waits for a mouse that has not been there yet; where the button went down elsewhere
+        // A click somewhere else, told when the button is up again: what is dragged over here goes down elsewhere too. The low bit catches a click between two looks.
+        bool ClickedAway(Native.POINT c)
+        {
+            short b = Native.GetAsyncKeyState(1); if (b < 0) { if (downAt == null) downAt = c; return false; }
+            var d = downAt; downAt = null; if (d == null) return (b & 1) != 0 && !Native.IsOwn(c); return Math.Abs(d.Value.X - c.X) + Math.Abs(d.Value.Y - c.Y) < 12 && !Native.IsOwn(c);
+        }
         void Poll()
         {
             if (!shown) return;
             if (alertWindow != null) alertWindow.Follow();
             Native.POINT c; Native.GetCursorPos(out c);
-            var now = DateTime.UtcNow;
+            var now = DateTime.UtcNow; bool away = ClickedAway(c);
             bool inside = Hit(panel, c) || NoteHit(c) || (flyShown && Hit(flyout, c)) || (peek != null && peek.Under(c));
             if (inside) { entered = visited = wasIn = true; outSince = null; return; }
             if (alone && settingsOpen) { outSince = null; if (hold == 0 && SettingsLeft(c)) HidePanel(); return; }
@@ -155,8 +162,9 @@ namespace EdgeDock
                 return;
             }
             if (pinned || hold > 0 || Typing()) { outSince = null; return; }
+            if (away && !entered && !moving) { HidePanel(); return; }
             if (outSince == null) outSince = now;
-            if ((now - outSince.Value).TotalMilliseconds > (!entered ? 4000 : visited ? Store.C.HideDelay : Math.Max(1200, Store.C.HideDelay))) HidePanel();
+            if ((now - outSince.Value).TotalMilliseconds > (!entered ? lure : visited ? Store.C.HideDelay : Math.Max(1200, Store.C.HideDelay))) HidePanel();
         }
 
         bool Hit(FrameworkElement e, Native.POINT c)
@@ -189,7 +197,7 @@ namespace EdgeDock
             Seat();
             Sizes(wa);
             Glaze();
-            shown = true; entered = visited = true; outSince = null; ShowAlerts();
+            shown = true; entered = visited = true; outSince = null; lure = 4000; downAt = null; Native.GetAsyncKeyState(1); ShowAlerts();
             scanner.Active = true; scanner.Wake();
             poll.Start(); mediaTimer.Start(); Plugins.Seen(true); if (stripOpen) { stripOpen = false; FillStrip(); }
             RebuildRail(); Tick(); RefreshTray(); ReadLoad();
@@ -479,7 +487,7 @@ namespace EdgeDock
         }
         void DrawMedia(NowPlaying m)
         {
-            playing = m; mediaCard.Visibility = m == null ? Visibility.Collapsed : Visibility.Visible; Beside();
+            playing = m; if (capsule != null && capsule.IsVisible) capsule.Look(); mediaCard.Visibility = m == null ? Visibility.Collapsed : Visibility.Visible; Beside();
             if (m == null) return;
             var d = new DockPanel { LastChildFill = true };
             var art = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(8), Background = m.Art == null ? Theme.Hover : new ImageBrush(m.Art) { Stretch = Stretch.UniformToFill } };

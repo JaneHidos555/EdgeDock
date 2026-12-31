@@ -17,7 +17,7 @@ namespace EdgeDock
         static readonly string[][] Pages = // symbol and name
         {
             new[] { "\uE713", "通用" }, new[] { "\uE790", "外观" }, new[] { "\uE740", "位置和大小" }, new[] { "\uE7C9", "呼出和收起" }, new[] { "\uE8A9", "显示内容" }, new[] { "\uE7C4", "窗口" },
-            new[] { "\uE774", "网站和应用" }, new[] { "\uE896", "暂存" }, new[] { "\uE71D", "应用编组" }, new[] { "\uEA86", "插件" }, new[] { "\uE946", "关于" }
+            new[] { "\uE774", "网站和应用" }, new[] { "\uE896", "暂存" }, new[] { "\uE71D", "轮盘和编组" }, new[] { "\uEA86", "插件" }, new[] { "\uE946", "关于" }
         };
 
         void ToggleSettings() { if (settingsOpen) CloseFlyout(); else { settingsScroll = 0; ShowSettings(); } }
@@ -145,7 +145,7 @@ namespace EdgeDock
                 var ways = new[] { 1, 0, 2, 3 }; Choice(g, "固定小岛后自动收回", new[] { "快", "中", "慢", "关" }, Math.Max(0, Array.IndexOf(ways, c.IsleBack)), i => { c.IsleBack = ways[i]; Changed(); });
                 var how = Note("鼠标移开后，展开的内容自己收回，小岛还留在屏幕上。"); how.Margin = new Thickness(9, 0, 9, 9); g.Children.Add(how);
             }
-            KeysPage(p); MotionPage(p);
+            CapsuleSettings(p); KeysPage(p); MotionPage(p);
         }
 
         void MotionPage(Panel p)

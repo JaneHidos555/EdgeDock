@@ -14,27 +14,27 @@ namespace EdgeDock
     static class Liquid
     {
         // The middle, the size and the turn (degrees) of a shape, in pixels of the picture. Light comes back: how bright it is in there.
-        public class Drop { public double X, Y, W, H, Turn, Light; }
+        public class Drop { public double X, Y, W, H, Turn, Light; public double In, Part, Gap, Round; } // In above zero: a petal round that point, from In to half of W, Part degrees to each side of Turn, with a gap and round corners
 
-        public static ImageBrush Make(int x, int y, int w, int h, double scale, bool dark, Drop[] drops)
+        public static ImageBrush Make(int x, int y, int w, int h, double scale, bool dark, Drop[] drops, double soft = 2)
         {
             try
             {
                 using (var bmp = new System.Drawing.Bitmap(w, h, PixelFormat.Format32bppRgb))
                 {
                     using (var g = System.Drawing.Graphics.FromImage(bmp)) g.CopyFromScreen(x, y, 0, 0, bmp.Size);
-                    return FromBitmap(bmp, scale, dark, drops);
+                    return FromBitmap(bmp, scale, dark, drops, soft);
                 }
             }
             catch (System.ComponentModel.Win32Exception e) { Util.Log(e); return null; } // locked screen or secure desktop
         }
 
-        public static ImageBrush FromBitmap(System.Drawing.Bitmap bmp, double scale, bool dark, Drop[] drops)
+        public static ImageBrush FromBitmap(System.Drawing.Bitmap bmp, double scale, bool dark, Drop[] drops, double soft = 2)
         {
             int w = bmp.Width, h = bmp.Height; var d = bmp.LockBits(new System.Drawing.Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
             int stride = d.Stride; var a = new byte[stride * h]; Marshal.Copy(d.Scan0, a, 0, a.Length); bmp.UnlockBits(d);
             // Quiet in the middle, so that the icons are easy to see; clearer towards the rim, where it bends.
-            float s = (float)scale; var calm = Blur(a, stride, w, h, Math.Max(1, (int)Math.Round(2 * s))); var clear = Blur(a, stride, w, h, Math.Max(1, (int)Math.Round(0.7 * s)));
+            float s = (float)scale; var calm = Blur(a, stride, w, h, Math.Max(1, (int)Math.Round(soft * s))); var clear = Blur(a, stride, w, h, Math.Max(1, (int)Math.Round(0.7 * s)));
             var o = new byte[w * h * 4];
             foreach (var one in drops)
             {
@@ -44,17 +44,18 @@ namespace EdgeDock
                 double all = 0; int n = 0;
                 for (int j = y0; j < y1; j += 2) for (int i = x0; i < x1; i += 2)
                 {
-                    float dx = i - (float)p.X, dy = j - (float)p.Y, u = dx * cos + dy * sin, v = dy * cos - dx * sin; if (Math.Abs(u) > hw - 2 || Math.Abs(v) > hh - 2) continue;
+                    float dx = i - (float)p.X, dy = j - (float)p.Y, u = dx * cos + dy * sin, v = dy * cos - dx * sin; if (p.In > 0) { float q1, q2; if (Leaf(p, dx, dy, u, v, out q1, out q2) < 2) continue; } else if (Math.Abs(u) > hw - 2 || Math.Abs(v) > hh - 2) continue;
                     int q = j * stride + i * 4; all += calm[q] * 0.11 + calm[q + 1] * 0.59 + calm[q + 2] * 0.3; n++;
                 }
-                p.Light = n == 0 ? 0 : all / n; float bright = (float)p.Light / 255, milk = 0.09f + 0.20f * bright, band = r * 0.62f, bend = r * 1.25f;
+                p.Light = n == 0 ? 0 : all / n; float bright = (float)p.Light / 255, milk = 0.09f + 0.20f * bright, band = p.In > 0 ? 20 * s : Math.Min(r * 0.62f, 36 * s), bend = p.In > 0 ? 26 * s : Math.Min(r * 1.25f, 60 * s); // on a large shape only the rim bends
                 Parallel.For(y0, y1, j =>
                 {
                     for (int i = x0; i < x1; i++)
                     {
                         float dx = i + 0.5f - (float)p.X, dy = j + 0.5f - (float)p.Y, u = dx * cos + dy * sin, v = dy * cos - dx * sin; // lying straight
                         float along = Math.Abs(u) - (hw - r), nu, nv, depth;
-                        if (along > 0) { float l = (float)Math.Sqrt(along * along + v * v); depth = r - l; nu = l < 0.01f ? 0 : (u < 0 ? -along : along) / l; nv = l < 0.01f ? 0 : v / l; }
+                        if (p.In > 0) { depth = Leaf(p, dx, dy, u, v, out nu, out nv); v = dy; }
+                        else if (along > 0) { float l = (float)Math.Sqrt(along * along + v * v); depth = r - l; nu = l < 0.01f ? 0 : (u < 0 ? -along : along) / l; nv = l < 0.01f ? 0 : v / l; }
                         else { depth = r - Math.Abs(v); nu = 0; nv = v < 0 ? -1 : 1; }
                         if (depth < -2) continue; if (depth < 0) depth = 0;
                         float nx = nu * cos - nv * sin, ny = nu * sin + nv * cos;
@@ -83,6 +84,19 @@ namespace EdgeDock
                 });
             }
             var b = BitmapSource.Create(w, h, 96, 96, PixelFormats.Pbgra32, null, o, w * 4); b.Freeze(); var brush = new ImageBrush(b) { Stretch = Stretch.Fill }; brush.Freeze(); return brush;
+        }
+
+        // How deep inside the petal, and the way out from there, lying straight. Near a corner both sides count, which makes it round.
+        static float Leaf(Drop p, float dx, float dy, float u, float v, out float nu, out float nv)
+        {
+            float d = (float)Math.Sqrt(u * u + v * v), c = (float)p.Round; nu = 1; nv = 0; if (d < 0.01f || d > p.W / 2 + 3 || d < p.In - 3) return -9;
+            float ru = u / d, rv = v / d, h = (float)(p.Part * Math.PI / 180), sn = (float)Math.Sin(h), cs = (float)Math.Cos(h); if (u < 0 && h < 1.5f) return -9;
+            float outer = (float)p.W / 2 - d, inner = d - (float)p.In, sd = u * sn - Math.Abs(v) * cs - (float)p.Gap, su = -sn, sv = v < 0 ? -cs : cs;
+            bool far = outer < inner; float e = far ? outer : inner, eu = far ? ru : -ru, ev = far ? rv : -rv; if (e < c && sd < c)
+            {
+                float x = c - e, y = c - sd, l = (float)Math.Sqrt(x * x + y * y); nu = (eu * x + su * y) / l; nv = (ev * x + sv * y) / l; float m = (float)Math.Sqrt(nu * nu + nv * nv); if (m > 0.01f) { nu /= m; nv /= m; } return c - l;
+            }
+            if (e < sd) { nu = eu; nv = ev; return e; } nu = su; nv = sv; return sd;
         }
 
         // Three times the average of what lies around is as good as a round blur.

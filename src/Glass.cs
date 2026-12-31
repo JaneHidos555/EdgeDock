@@ -94,6 +94,21 @@ namespace EdgeDock
             return (p[o] * (1 - u) + p[o + 1] * u) * (1 - v) + (p[o + w] * (1 - u) + p[o + w + 1] * u) * v;
         }
 
+        // Mist: blurred, a little more colourful, and a veil of one colour over it. No grain and no rim.
+        public ImageBrush Mist(int width, int height, Color veil, double thick)
+        {
+            var o = new byte[width * height * 4]; var to = new float[] { veil.R, veil.G, veil.B }; float mix = (float)thick;
+            Parallel.For(0, height, j =>
+            {
+                for (int i = 0; i < width; i++)
+                {
+                    float a = Sample(soft[0], i, j), b = Sample(soft[1], i, j), c = Sample(soft[2], i, j), lum = a * 0.3f + b * 0.59f + c * 0.11f; int p = (j * width + i) * 4;
+                    for (int k = 0; k < 3; k++) { float v = k == 0 ? a : k == 1 ? b : c; v = lum + (v - lum) * 1.4f; v += (to[k] - v) * mix; o[p + 2 - k] = (byte)(v < 0 ? 0 : v > 255 ? 255 : v); } o[p + 3] = 255;
+                }
+            });
+            var s = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgr32, null, o, width * 4); s.Freeze(); var r = new ImageBrush(s) { Stretch = Stretch.Fill }; r.Freeze(); return r;
+        }
+
         // Position and size are physical pixels inside the captured picture.
         public Brush Render(double left, double top, int width, int height, double radius, double scale, bool dark, bool frosted, double opacity, Color? own)
         {

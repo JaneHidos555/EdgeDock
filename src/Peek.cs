@@ -163,16 +163,17 @@ namespace EdgeDock
         public bool TeamKeyWorks { get; private set; }
         public bool NextKeyWorks { get; private set; }
         public bool PrevKeyWorks { get; private set; }
-        static readonly int[] KeyIds = { 1, 3, 5, 6, 4 }; // panel, launcher, next and previous in a team, the teams
-        static readonly string[] KeyTitles = { "呼出快捷键", "启动台快捷键", "编组里切到下一个", "编组里切到上一个", "呼出编组" };
+        static readonly int[] KeyIds = { 1, 3, 5, 6, 4, 7 }; // panel, launcher, next and previous in a team, the teams, the dial
+        static readonly string[] KeyTitles = { "呼出快捷键", "启动台快捷键", "编组里切到下一个", "编组里切到上一个", "呼出编组", "呼出轮盘" };
 
         public void SetHotkey()
         {
             foreach (int id in KeyIds) UnregisterHotKey(hwnd, id);
-            if (Store.C.Light) { AppKeyWorks = HotkeyWorks = TeamKeyWorks = NextKeyWorks = PrevKeyWorks = false; ListenTaps(); return; } // nothing they could call up
+            if (Store.C.Light) { AppKeyWorks = HotkeyWorks = TeamKeyWorks = NextKeyWorks = PrevKeyWorks = DialKeyWorks = false; ListenTaps(); ReadyDial(); return; } // nothing they could call up
             AppKeyWorks = Store.C.AppKey != 0 && !Store.C.Hidden.Contains("apps") && RegisterHotKey(hwnd, 3, Store.C.AppMods | 0x4000, Store.C.AppKey);
             var c = Store.C; HotkeyWorks = c.HotKey != 0 && RegisterHotKey(hwnd, 1, c.HotMods | 0x4000, c.HotKey);
             ListenTaps(); TeamKeyWorks = c.TeamCall == 3 && c.TeamKey != 0 && TeamsOn && RegisterHotKey(hwnd, 4, c.TeamMods | 0x4000, c.TeamKey);
+            DialKeyWorks = c.DialKey != 0 && RegisterHotKey(hwnd, 7, c.DialMods | 0x4000, c.DialKey); ReadyDial();
             // Taken from other programs only when there is something to leaf through.
             bool any = TeamsOn && c.Teams.Count > 0;
             NextKeyWorks = c.NextKey != 0 && any && RegisterHotKey(hwnd, 5, c.NextMods | 0x4000, c.NextKey);
@@ -187,6 +188,7 @@ namespace EdgeDock
             if (m == 0xFF) RawKey(l);
             if (m == 0x312 && w.ToInt32() == 4) { handled = true; ToggleTeams(); }
             if (m == 0x312 && (w.ToInt32() == 5 || w.ToInt32() == 6)) { handled = true; LeafTeam(w.ToInt32() == 5 ? 1 : -1); }
+            if (m == 0x312 && w.ToInt32() == 7) { handled = true; DialByKey(); }
             if (m == 6 && (w.ToInt64() & 0xFFFF) == 0) KeepFocusOut(true); // another window is in front again
             return IntPtr.Zero;
         }
@@ -218,6 +220,7 @@ namespace EdgeDock
             else if (which == 1) { if (set) { c.AppMods = mods; c.AppKey = key; } mods = c.AppMods; key = c.AppKey; }
             else if (which == 2) { if (set) { c.NextMods = mods; c.NextKey = key; } mods = c.NextMods; key = c.NextKey; }
             else if (which == 4) { if (set) { c.TeamMods = mods; c.TeamKey = key; } mods = c.TeamMods; key = c.TeamKey; }
+            else if (which == 5) { if (set) { c.DialMods = mods; c.DialKey = key; } mods = c.DialMods; key = c.DialKey; }
             else { if (set) { c.PrevMods = mods; c.PrevKey = key; } mods = c.PrevMods; key = c.PrevKey; }
         }
         void AskHotkey(int which)

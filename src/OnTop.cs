@@ -38,7 +38,7 @@ namespace EdgeDock
             foreach (int ms in new[] { 800, 3000 })
             {
                 await System.Threading.Tasks.Task.Delay(ms);
-                if (shown && !moving) front.Keep(hwnd, true); if (strip != null && Lean) strip.Woken();
+                if (shown && !moving) front.Keep(hwnd, true); if (strip != null && Lean) strip.Woken(); if (capsule != null) capsule.Woken();
             }
         }
     }

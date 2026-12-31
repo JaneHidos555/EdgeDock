@@ -163,7 +163,7 @@ namespace EdgeDock
         // Only while it is wanted. Nothing is held up by it, and nothing but this one key is looked at.
         void ListenTaps()
         {
-            bool want = TeamsOn && Store.C.TeamCall < 2 && !Store.C.Light; if (want == tapListens) return;
+            bool want = (TeamsOn && Store.C.TeamCall < 2 || DialMouse) && !Store.C.Light; if (want == tapListens) return;
             if (RegisterRawInputDevices(new[] { new RAWDEVICE { page = 1, usage = 6, flags = want ? 0x100 : 1, target = want ? hwnd : IntPtr.Zero } }, 1, Marshal.SizeOf(typeof(RAWDEVICE)))) tapListens = want;
         }
         // The same for the buttons of the mouse, only while the teams are on the screen.
@@ -177,6 +177,7 @@ namespace EdgeDock
         {
             int size = rawKey.Length, head = 8 + 2 * IntPtr.Size; if (GetRawInputData(l, 0x10000003, rawKey, ref size, head) <= 0 || BitConverter.ToInt32(rawKey, 0) != 1) return;
             bool up = (rawKey[head + 2] & 1) != 0; int key = BitConverter.ToUInt16(rawKey, head + 6), mine = Store.C.TeamCall == 1 ? 0x11 : 0x12; var now = DateTime.UtcNow;
+            if (key == 0x12 && !up && DialMouse) DialHook.Arm(); if (!TeamsOn || Store.C.TeamCall > 1) return;
             if (key != mine) { if (!up) { tapClean = false; tapUp = DateTime.MinValue; } return; } // with another key it means something else
             if (!up) { if (tapHeld) return; tapHeld = tapClean = true; tapDown = now; tapSecond = (now - tapUp).TotalMilliseconds < 380; return; }
             bool tap = tapHeld && tapClean && (now - tapDown).TotalMilliseconds < 280; tapHeld = false; if (!tap) { tapUp = DateTime.MinValue; return; }

@@ -168,6 +168,7 @@ namespace EdgeDock
         internal static int CardWay { get { return !Flat ? 0 : Side == AtTop ? 1 : -1; } } // at the top and bottom the cards come out beside the island, in one row with it
         void ShowAlerts()
         {
+            if (Capsuled()) { if (alertWindow != null) { alertWindow.Close(); alertWindow = null; } return; }
             var bar = Flat ? Bar : System.Drawing.Rectangle.Empty; var sc = bar.Width > 0 ? WF.Screen.FromRectangle(bar) : WF.Screen.PrimaryScreen;
             if (alerts.Count == 0 || Lean || Dots || Native.ForegroundIsFullscreen(sc.Bounds)) { if (alertWindow != null) { alertWindow.Close(); alertWindow = null; } return; }
             if (alertWindow == null) alertWindow = new AlertWindow(this);
