@@ -1,0 +1,14 @@
+{
+  "id": "hello-ui",
+  "name": "你好界面",
+  "author": "你的名字",
+  "version": "1.0",
+  "description": "演示插件在 Portside 面板里显示自己的 WPF 界面；旧宿主或不支持时自动换回 main.ps1 输出的行。",
+  "glyph": "E76E",
+  "run": "main.ps1",
+  "refresh": 60,
+  "ui": {
+    "assembly": "bin\\HelloUi.dll",
+    "type": "HelloUi.PluginView"
+  }
+}
