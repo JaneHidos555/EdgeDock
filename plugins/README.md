@@ -54,7 +54,9 @@
 | `settings` | 插件自己的设置，见下面 |
 | `win7` | 在 Windows 7 上不能用就写 `false` |
 | `stay` | 写 `true` 就一直开着，见「一直开着的插件」。这时 `refresh` 不起作用 |
+| `remind` | 会弹出提醒的插件写 `true`。这样面板收起时，到了 `until` 或 `wake` 的时间也会运行。平时不占资源（要 2.13） |
 | `needs` | 最低要哪个版本的 Portside，比如 `2.11`。用到滑块、开关或 `stay` 时请写上 |
+| `ui` | 插件自己的界面，见「给插件加自己的界面」。可以不写 |
 
 ### 放在哪里
 
@@ -126,6 +128,8 @@ $city = if ($s.city) { $s.city } else { '北京' }
 | `short` | 放在 CPU 旁边时用的短名字，两三个字 |
 | `warn` | 写 `true`，进度变成红色 |
 | `until` `from` | 结束和开始的时间（1970 年起的秒数）。Portside 自己一秒一秒倒数、画进度，到点会马上再运行一次 |
+| `remind` | 弹出一条提醒，写要说的话。点提醒等于点这一行。同一个 `key` 只弹一次；这一行没了，提醒也会收起（要 2.13） |
+| `wake` | 下次什么时候再运行（1970 年起的秒数），不显示倒数（要 2.13） |
 | `color` | 标题和小字的颜色，比如 `#57CBDE`（要 2.12） |
 | `title_color` `sub_color` | 只改标题，或者只改小字。和 `color` 一起写时，以这两个为准（要 2.12） |
 | `key` | 标题会变的行，用它记住排序 |
@@ -201,7 +205,36 @@ for line in sys.stdin:            # 输入结束时循环也就结束了
 
 插件意外退出时，Portside 会隔 2、5、15、60 秒重新打开它，还不行就停下来告诉用户。出错的内容在插件数据文件夹的 `error.txt` 里（设置 → 插件 → 打开它的数据文件夹）。
 
-界面由 Portside 来画，插件不能放自己的窗口控件：这样所有插件看起来一致，插件出错也不会影响面板。
+界面默认由 Portside 来画：这样所有插件看起来一致，插件出错也不会影响面板。确实需要自己的界面时，看下面。
+
+### 给插件加自己的界面
+
+行和滑块表达不了的东西（曲线、表格、设备列表），可以给插件做一份 WPF 界面，在 `plugin.json` 里写 `ui`：
+
+```json
+"ui": { "assembly": "bin\\HelloUi.dll", "type": "HelloUi.PluginView" }
+```
+
+| 名字 | 说明 |
+| --- | --- |
+| `ui.assembly` | 必填。插件文件夹里的 `.dll`，不能写到文件夹外面去；它和其他文件一起算进校验，改了要重新打开插件 |
+| `ui.type` | 必填。程序集里的完整类型名，要有一个不带参数的构造函数 |
+
+- `ui.type` 实现 `EdgeDock.IEmbeddedPluginUi`（`FrameworkElement CreateView(IPluginUiHost host)`）。也可以直接写一个 WPF 界面元素（`FrameworkElement`）类型，这时它的 `DataContext` 就是 `IPluginUiHost`。
+- 入口在「设置 → 插件 → 展开这个插件的设置 → 打开界面」，插件卡片上也会多一个「打开界面」的小按钮。界面画在面板旁边打开的同一页里，不新开窗口，也不多一个任务栏图标。
+- `ui` 和 `run` 都留着：旧版本 Portside 不认识 `ui`，会当它没写，照常运行 `run` 输出行；界面文件缺了、类型不对或者构造时抛异常，也会退回这些行并说明原因。所以用 `ui` 时不要为了让旧版本拒装而把 `needs` 抬到新版本。
+- 编译时引用 `Portside.exe`（程序集名是 `EdgeDock`），目标框架 .NET Framework 4.8，不用装别的包。完整例子见 [samples/hello-ui](samples/hello-ui)。
+- 界面和脚本跑在同一个进程里，权限也一样；宿主只把 `IPluginUiHost` 交给它，不把面板内部的控件交出去。界面里的异常由宿主记进 `error.log`，不会弄坏面板。
+
+`IPluginUiHost` 里有什么：
+
+| 成员 | 说明 |
+| --- | --- |
+| `PluginId` `PluginDirectory` `DataDirectory` | 插件 id、只读的插件文件夹、可写的数据文件夹（就是 `PORTSIDE_DATA`） |
+| `IsDark` `Background` `Card` `Hover` `Foreground` `SubText` `Accent` `Stroke` | 当前主题的颜色，已经和底色合成实色 |
+| `DpiScale` `FontScale` `FontFamily` | 面板当前的缩放、字号比例和字体；字号请乘 `FontScale` |
+| `ThemeChanged` | 主题、字体、缩放或 DPI 变了时触发 |
+| `Close()` | 关掉界面，回到这个插件的设置 |
 
 ### 要注意的
 
@@ -213,4 +246,6 @@ for line in sys.stdin:            # 输入结束时循环也就结束了
 
 把你的插件文件夹提交到本仓库的 `plugins/`，发一个 Pull Request。合并后运行 `plugins/pack.ps1`，它会打包并更新 `index.json`，上传后所有人都能在「插件社区」里看到。
 
-可以照着改的例子：[倒数日](countdown)、[磁盘空间](disk-space)、[番茄钟](pomodoro)、[鼠标调节](mouse)（有滑块、开关，一直开着）。
+可以照着改的例子：[倒数日](countdown)、[磁盘空间](disk-space)、[番茄钟](pomodoro)、[鼠标调节](mouse)（有滑块、开关，一直开着）、[你好界面](samples/hello-ui)（内嵌界面）。
+
+能力协商、旧宿主回退、审核与安全边界以及后续要加的扩展接口，建议见 [EXTENDING.md](EXTENDING.md)。

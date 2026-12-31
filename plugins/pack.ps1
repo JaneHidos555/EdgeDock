@@ -19,10 +19,10 @@ $list = foreach ($dir in Get-ChildItem $PSScriptRoot -Directory | Sort-Object Na
 }
 [IO.File]::WriteAllText("$PSScriptRoot\index.json", (ConvertTo-Json @($list) -Depth 4), (New-Object Text.UTF8Encoding $false))
 "$(@($list).Count) 个插件"
-# 这四个直接带在程序里，下次编译 Portside 时放进去。
+# 这五个直接带在程序里，下次编译 Portside 时放进去。
 $own = Join-Path $PSScriptRoot '..\src\own'
 if (Test-Path $own) {
-    $mine = @($list | Where-Object { 'countdown', 'disk-space', 'mouse', 'pomodoro' -contains $_.id })
+    $mine = @($list | Where-Object { 'countdown', 'disk-space', 'mouse', 'pomodoro', 'water' -contains $_.id })
     foreach ($p in $mine) { Copy-Item (Join-Path $PSScriptRoot $p.file) $own }
     [IO.File]::WriteAllText((Join-Path $own 'plugins.json'), (ConvertTo-Json $mine -Depth 4), (New-Object Text.UTF8Encoding $false))
 }
