@@ -28,9 +28,13 @@ namespace EdgeDock
         {
             bool opening = !flyShown;
             settingsOpen = true; stashOpen = centerOpen = launchOpen = notesOpen = false; flyItem = null;
+            if (plugUi != null && !PluginUiAlive(plugUi)) { plugUi = null; plugUiFaultSum = null; plugUiFault = null; DropPluginUiView(); } // plugin was switched off or changed meanwhile
             var p = new StackPanel { Margin = new Thickness(14, 0, 14, 16) };
-            var fill = new Action<Panel>[] { GeneralPage, AppearancePage, PlacePage, ComePage, ContentPage, WindowsPage, SitesPage, StashPage, TeamsPage, PluginsPage, AboutPage };
-            fill[settingsPage](p);
+            if (plugUi == null)
+            {
+                var fill = new Action<Panel>[] { GeneralPage, AppearancePage, PlacePage, ComePage, ContentPage, WindowsPage, SitesPage, StashPage, TeamsPage, PluginsPage, AboutPage };
+                fill[settingsPage](p);
+            }
 
             var nav = new StackPanel { Margin = new Thickness(8, 0, 8, 10) };
             var title = Ui.Text("设置", 15, Theme.Text, true); title.Margin = new Thickness(18, 19, 0, 12);
@@ -44,14 +48,20 @@ namespace EdgeDock
                 line.Children.Add(Ui.Text(Pages[k][1], 13, Theme.Text, on));
                 var b = Ui.Hoverable(line, 9, on ? Theme.Active : null);
                 b.Padding = new Thickness(2, 8, 4, 9); b.Margin = new Thickness(0, 0, 0, 2);
-                Ui.Click(b, () => { if (n != settingsPage) { settingsPage = n; settingsScroll = 0; ShowSettings(); } });
+                Ui.Click(b, () =>
+                {
+                    if (plugUi != null) { plugUi = null; plugUiFaultSum = null; plugUiFault = null; DropPluginUiView(); settingsPage = n; settingsScroll = 0; ShowSettings(); }
+                    else if (n != settingsPage) { settingsPage = n; settingsScroll = 0; ShowSettings(); }
+                });
                 nav.Children.Add(b);
             }
 
             var head = new DockPanel { Margin = new Thickness(18, 14, 12, 0) };
             var close = Ui.Button("\uE711", "关闭", CloseFlyout, 30, 12);
             DockPanel.SetDock(close, Dock.Right);
-            head.Children.Add(close); head.Children.Add(Ui.Text(Pages[settingsPage][1], 17, Theme.Text, true));
+            head.Children.Add(close);
+            if (plugUi != null) { var back = Ui.Button("\uE76B", "返回插件设置", BackToPluginSettings, 30, 12); back.Margin = new Thickness(0, 0, 4, 0); DockPanel.SetDock(back, Dock.Right); head.Children.Add(back); }
+            head.Children.Add(Ui.Text(plugUi != null ? plugUi.Name : Pages[settingsPage][1], 17, Theme.Text, true));
             var box = new DockPanel();
             double r = Math.Max(0, Store.C.Radius - 1);
             var menu = new DockPanel(); DockPanel.SetDock(title, Dock.Top); menu.Children.Add(title); var list = Scroll(nav); menu.Children.Add(list); // on a low screen the categories scroll
@@ -59,11 +69,15 @@ namespace EdgeDock
             box.Children.Add(new Border { Width = NavW, Background = Theme.Rail, CornerRadius = new CornerRadius(r, 0, 0, r), Child = menu });
             var side = new DockPanel(); var right = new Grid(); right.Children.Add(side); box.Children.Add(right); // the part that changes with the category
             DockPanel.SetDock(head, Dock.Top); side.Children.Add(head);
-            var scroll = Scroll(p);
-            double at = settingsScroll;
-            scroll.Loaded += (s, e) => scroll.ScrollToVerticalOffset(at); // stay in place after a change
-            scroll.ScrollChanged += (s, e) => { if (scroll.IsLoaded && e.VerticalChange != 0) settingsScroll = e.VerticalOffset; };
-            side.Children.Add(scroll);
+            if (plugUi != null) side.Children.Add(PluginUiBody(plugUi)); // an embedded plugin page takes the place of the category page
+            else
+            {
+                var scroll = Scroll(p);
+                double at = settingsScroll;
+                scroll.Loaded += (s, e) => scroll.ScrollToVerticalOffset(at); // stay in place after a change
+                scroll.ScrollChanged += (s, e) => { if (scroll.IsLoaded && e.VerticalChange != 0) settingsScroll = e.VerticalOffset; };
+                side.Children.Add(scroll);
+            }
             OpenFlyout(box, opening);
         }
 
