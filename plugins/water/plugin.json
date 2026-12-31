@@ -1,0 +1,22 @@
+{
+  "id": "water",
+  "name": "喝水提醒",
+  "author": "JaneHidos555",
+  "version": "1.0",
+  "description": "隔一会儿弹出提醒，点一下就记一杯。多久一次、一天几杯都能改。",
+  "glyph": "EB42",
+  "color": "#3E9FB0",
+  "icon": "icon.png",
+  "place": "card",
+  "run": "main.ps1",
+  "refresh": 60,
+  "remind": true,
+  "needs": "2.13",
+  "win7": false,
+  "settings": [
+    { "key": "every", "type": "number", "name": "多久提醒一次", "min": 5, "max": 180, "unit": "分钟", "default": 45 },
+    { "key": "goal", "type": "number", "name": "一天喝几杯", "min": 1, "max": 20, "unit": "杯", "default": 8 },
+    { "key": "from", "type": "number", "name": "几点开始提醒", "min": 0, "max": 23, "unit": "点", "default": 9 },
+    { "key": "to", "type": "number", "name": "几点以后不提醒", "min": 1, "max": 24, "unit": "点", "default": 22 }
+  ]
+}
