@@ -102,6 +102,11 @@ namespace EdgeDock
         void PluginChoices(Panel g, Plugin it)
         {
             var own = g;
+            if (it.HasUi) // optional embedded view: the link only works while the plugin is on, like every other way of running it
+            {
+                if (it.On) Link(own, "\uE8A7", "打开界面", () => OpenPluginUi(it));
+                else { var off = Note("打开这个插件以后，可以在这里进入它的界面。"); off.Margin = new Thickness(9, 4, 9, 6); own.Children.Add(off); }
+            }
             Action<string, string> set = (k, v) => { it.Set(k, v); ShowSettings(); };
             foreach (var x in it.Wants)
             {
