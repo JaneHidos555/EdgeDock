@@ -78,7 +78,7 @@ namespace EdgeDock
             scanner.Start();
             poll = new DispatcherTimer(TimeSpan.FromMilliseconds(40), DispatcherPriority.Normal, (s, e) => Poll(), Dispatcher);
             StartPlugins(); StartSweeper(); Disk.Start(); Disk.Changed += () => Dispatcher.BeginInvoke(new Action(() => { if (settingsOpen && settingsPage == SitesAt) ShowSettings(); else if (launchOpen && findPart && !Disk.Partly) FillApps(); }), DispatcherPriority.Background);
-            mediaTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (s, e) => { if (moving || blending) return; StayOnTop(); RefreshMedia(); Tick(); RefreshTray(); ReadLoad(); if (shown) { Plugins.Owner = hwnd; Plugins.Tick(); } }, Dispatcher);
+            mediaTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (s, e) => { if (moving || blending) return; StayOnTop(); RefreshMedia(); Tick(); RefreshTray(); ReadLoad(); if (shown) { Plugins.Owner = hwnd; Plugins.Tick(); if (plugUiHost != null) plugUiHost.CheckTheme(); } }, Dispatcher);
             Dispatcher.BeginInvoke(new Action(async () => { await System.Threading.Tasks.Task.Delay(900); try { Warm(); } catch (Exception e) { Util.Log(e); } }), DispatcherPriority.ApplicationIdle);
             poll.Stop(); mediaTimer.Stop(); // both run only while the panel is open
             new System.Threading.Thread(WatchEdge) { IsBackground = true, Priority = System.Threading.ThreadPriority.AboveNormal }.Start();
@@ -789,7 +789,8 @@ namespace EdgeDock
             }
             if (shown && alone && settingsOpen) { HidePanel(); return; } // nothing is left without them
             EndShift(); pageGrip.Visibility = Visibility.Collapsed;
-            flyKind = null; flyItem = skinFor = null; settingsOpen = stashOpen = centerOpen = launchOpen = notesOpen = false; WatchFolder(null); Depart(); if (shown) PlaceNotes(); RebuildRail();
+            flyKind = null; if (plugUi != null) { plugUi = null; plugUiFaultSum = null; plugUiFault = null; } DropPluginUiView();
+            flyItem = skinFor = null; settingsOpen = stashOpen = centerOpen = launchOpen = notesOpen = false; WatchFolder(null); Depart(); if (shown) PlaceNotes(); RebuildRail();
         }
 
         // Folders open in place: where we are below (or above) the folder of the shelf, null at its own.
